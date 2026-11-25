@@ -1,7 +1,7 @@
 // Modified from Herdr's built-in `tabs` mod (Apache License 2.0, see LICENSES/Apache-2.0.txt).
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, nextCommand, focused, keys } from "herdr";
+import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, focused, keys } from "herdr";
 
 // The key bound to a command in keys.json, in any section, drawn as macOS draws it
 // (⌘G) or as "Ctrl+G" elsewhere; "" when nothing binds it.
@@ -18,6 +18,12 @@ function shortcut(action) {
     const label = key.length === 1 ? key.toUpperCase() : key[0].toUpperCase() + key.slice(1);
     return [...Object.keys(names).filter(m => held.has(m)).map(m => names[m]), label].join(mac ? "" : "+");
   }).join(" ");
+}
+
+// A countdown as the calendar panel writes it: "12 min", "1 h 5 min".
+function minutes(ms) {
+  const m = Math.max(1, Math.round(ms / 60_000));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
 }
 
 function find(node, id) {
@@ -54,6 +60,35 @@ export default class Tabs extends View {
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
     // Keys open a panel as its button does: "cmd-g": "tabs-graph.graph" in keys.json.
     cx.spawn(async (cx) => { for (;;) { this.togglePanel(await nextCommand()); cx.notify(); } });
+    // The Calendar button's countdown.
+    cx.timer.every(15_000, (cx) => { if (shared("calendar.alert")) cx.notify(); });
+  }
+
+  // The Calendar button warns about meetings, from what the calendar mod publishes as
+  // "calendar.alert": green while one is on, amber when one starts within 30 minutes, and
+  // split in two (on now, then next) when both. A part opens the panel on its meeting;
+  // clicking while the panel is open closes it, as the plain button does.
+  calendarButton(panelButton, on, t, stop) {
+    const alert = shared("calendar.alert"), now = Date.now();
+    const items = alert ? [...(alert.current ?? []), alert.next].filter(Boolean) : [];
+    const current = items.find((e) => e.start <= now && now < e.end);
+    const next = items.find((e) => e.start > now);
+    if (!current && !next) return panelButton("calendar", "Calendar", "mods/calendar/calendar.svg");
+    const show = (e) => {
+      if (!on) setShared("calendar.show", { id: e.id, at: Date.now() });
+      this.togglePanel("calendar");
+    };
+    const part = (id, e, color, when, first) => h_flex().id(id).h_full().px(8).gap(6).items_center().min_w(0)
+      .tooltip(on ? "Close the calendar" : "Show this meeting").hover((s) => s.bg(t.hover))
+      .on_mouse_down("left", stop).on_click(() => show(e))
+      .child(first ? svg("mods/calendar/calendar.svg").size(14).flex_none().text_color(color) : div().flex_none().text_color(t.muted).child("Next"))
+      .child(div().min_w(0).max_w(150).truncate().text_color(t.foreground).child(e.title))
+      .child(div().flex_none().text_color(color).child(when));
+    return h_flex().id("panel-calendar").h(26).flex_none().items_center().rounded(6).overflow_hidden()
+      .border_1().border_color(next ? t.ansi3 : t.ansi2).bg(on ? t.selected : t.raised).text_size(12)
+      .when(Boolean(current), (el) => el.child(part("cal-alert-now", current, t.ansi2, `${minutes(current.end - now)} left`, true)))
+      .when(Boolean(current && next), (el) => el.child(div().w(1).h(14).flex_none().bg(t.border)))
+      .when(Boolean(next), (el) => el.child(part("cal-alert-next", next, t.ansi3, `in ${minutes(next.start - now)}`, !current)));
   }
 
   // The graph is not a side panel: it takes the whole work area (the
@@ -199,7 +234,7 @@ export default class Tabs extends View {
         .children(shown.map(item)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
       .child(panelButton("graph", "Git Graph", "mods/git-graph/icons/graph.svg"))
-      .child(panelButton("calendar", "Calendar", "mods/calendar/calendar.svg"))
+      .child(this.calendarButton(panelButton, !graphOn && openPanel === "calendar", t, stop))
       .child(panelButton("docker", "Docker", "mods/docker/docker.svg"))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs-graph/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs-graph/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))

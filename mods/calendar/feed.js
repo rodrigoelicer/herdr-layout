@@ -98,6 +98,20 @@ export function nowAndNext(data, events, now) {
   };
 }
 
+export const ALERT = 30 * 60_000;
+
+// What the tab bar's Calendar button warns about ("calendar.alert"): the meetings on now
+// and the next one starting within ALERT. Only fields that don't change by the minute, so
+// the shared value changes when the meetings do, not on every tick; the button counts down.
+export function alertOf(data, now) {
+  if (data?.status !== "authorized") return null;
+  const color = colorOf(data);
+  const pick = (e) => ({ id: e.id, title: e.title, start: e.start, end: e.end, color: color(e, "") });
+  const { current, next } = nowAndNext(data, visible(data), now);
+  const soon = next && next.start - now <= ALERT ? next : null;
+  return current.length || soon ? { current: current.map(pick), next: soon && pick(soon) } : null;
+}
+
 export function span(ms) {
   const m = Math.max(1, Math.round(ms / 60_000));
   if (m < 60) return `${m} min`;

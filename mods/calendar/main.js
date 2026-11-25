@@ -2,13 +2,14 @@
 // Outlook included, once their accounts are in System Settings > Internet Accounts), with
 // Join buttons, and a meeting's details when it is clicked. With props {view: "status"}
 // it is the status bar's one-line strip instead, which also posts a reminder before each
-// meeting and answers `calendar.join`; only that copy does, so neither fires twice.
+// meeting, answers `calendar.join` and publishes "calendar.alert" for the tab bar's
+// Calendar button; only that copy does, so nothing fires twice.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, TextView } from "gpui-base";
-import { theme, run, notify, nextCommand, setShared, checking, props } from "herdr";
+import { theme, run, notify, nextCommand, shared, setShared, checking, props } from "herdr";
 import {
   feed, reading, stale, loadFeed, read, readDay, readEvent, HelperMissing, openUrl, copy, PRIVACY, ACCOUNTS,
-  hidden, visible, today, onDay, nowAndNext, span, colorOf, service,
+  hidden, visible, today, onDay, nowAndNext, alertOf, span, colorOf, service,
 } from "./feed.js";
 
 const REMIND = 5 * 60_000; // the reminder's lead time
@@ -52,6 +53,10 @@ export default class Calendar extends View {
     this.offset = 0; this.extra = null; this.dayLoading = null;
     this.detail = null; this.notesOpen = false; this.guestsOpen = false; this.copied = null;
     this.reminded = new Map(Object.entries((this.status && store("reminded")) || {}));
+    this.alert = JSON.stringify(shared("calendar.alert") ?? null);
+    // The click that opened the panel may have asked for a meeting just before this copy started.
+    const asked = shared("calendar.show");
+    this.showSeen = asked && Date.now() - asked.at < 5000 ? null : asked?.at ?? null;
     if (checking()) return;
     if (this.status) cx.spawn(async (cx) => { for (;;) { if ((await nextCommand()) === "join") this.join(); cx.notify(); } });
     this.tick(cx);
@@ -61,8 +66,25 @@ export default class Calendar extends View {
   tick(cx) {
     if (feed().at !== this.seen) this.reload(cx);
     if (stale() && !reading()) this.read(cx);
-    if (this.status) this.remind(Date.now());
+    if (this.status) this.watch(Date.now());
     cx.notify();
+  }
+
+  watch(now) { this.remind(now); this.publish(now); }
+
+  publish(now) {
+    if (!this.data) return;
+    const alert = alertOf(this.data, now), text = JSON.stringify(alert);
+    if (text !== this.alert) { this.alert = text; setShared("calendar.alert", alert); }
+  }
+
+  // The tab bar's alert asks for a meeting by setting "calendar.show".
+  showAsked(cx) {
+    const asked = shared("calendar.show");
+    if (!asked || asked.at === this.showSeen || !this.data) return;
+    this.showSeen = asked.at;
+    const e = visible(this.data).find((x) => x.id === asked.id);
+    if (e) { this.offset = 0; this.openDetail(e, cx); }
   }
 
   read(cx, mode = "events", opts = {}) { cx.spawn(async () => { await read(mode, opts); }); }
@@ -75,7 +97,7 @@ export default class Calendar extends View {
       const data = await loadFeed();
       if (data) this.data = data;
       this.seen = at; this.loading = false;
-      if (this.status) this.remind(Date.now());
+      if (this.status) this.watch(Date.now());
       cx.notify();
     });
   }
@@ -112,7 +134,8 @@ export default class Calendar extends View {
   render(cx) {
     if (feed().at !== this.seen) this.reload(cx);
     const t = theme();
-    if (this.status) return this.strip(t);
+    if (this.status) { this.publish(Date.now()); return this.strip(t); }
+    this.showAsked(cx);
     if (this.data?.status === "authorized") this.ensureDay(cx);
     return this.panel(t);
   }
