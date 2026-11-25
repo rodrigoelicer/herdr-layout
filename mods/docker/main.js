@@ -101,7 +101,7 @@ export default class Docker extends View {
     this.stats = new Map(); this.busy = new Map(); this.reading = {}; this.at = { ps: 0, stats: 0, logs: 0 };
     this.selected = null; this.logLines = []; this.logText = null; this.logsLongest = 0;
     this.logScroll = VirtualListScrollHandle.new();
-    this.configPath = `${appHome()}/docker-groups.json`; this.configText = null; this.groups = {}; this.configError = null; this.listHeight = 0;
+    this.configPath = `${appHome()}/docker-groups.json`; this.configText = null; this.groups = {}; this.configError = null; this.listHeight = 0; this.sectionKeys = [];
     cx.timer.every(1000, (cx) => this.tick(cx));
   }
 
@@ -256,6 +256,14 @@ export default class Docker extends View {
     setShared(FOLDED, [...folded]);
   }
 
+  // Folds every group on screen, or opens them all when every one is already folded.
+  // Groups of projects not on screen keep their state.
+  toggleAll() {
+    const folded = new Set(shared(FOLDED) ?? []), open = this.sectionKeys.every((k) => folded.has(k));
+    for (const k of this.sectionKeys) { if (open) folded.delete(k); else folded.add(k); }
+    setShared(FOLDED, [...folded]);
+  }
+
   // A new tab with a shell inside the container (bash when it has one).
   shell(c) { run("tab.new", { name: `${c.service} shell`, argv: ["docker", "exec", "-it", c.name, "sh", "-c", "command -v bash >/dev/null 2>&1 && exec bash || exec sh"] }); }
   follow(c) { run("tab.new", { name: `${c.service} logs`, argv: ["docker", "logs", "-f", "--tail", "200", c.name] }); }
@@ -344,6 +352,7 @@ export default class Docker extends View {
       projects.get(k).push(c);
     }
     let height = 12;
+    this.sectionKeys = [];
     for (const [name, list] of [...projects.entries()].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b))) {
       out.push(this.groupHeader(name, list, t)); height += 30;
       const config = name ? this.groups[name] : null;
@@ -354,6 +363,7 @@ export default class Docker extends View {
       }
       for (const s of sections(list, config)) {
         const key = `${name}/${s.name}`, open = !folded.has(key);
+        this.sectionKeys.push(key);
         out.push(this.sectionHeader(name, s, key, open, t)); height += 28;
         if (open) { out.push(...s.list.map((c) => this.row(c, t, 12))); height += s.list.length * 40; }
       }
@@ -408,7 +418,11 @@ export default class Docker extends View {
         .child(div().font_semibold().child("Docker"))
         .when(ready, (e) => e.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${running.length} of ${plural(this.containers.length, "container")} running`)))
         .child(div().flex_1())
-        .when(memory > 0, (e) => e.child(div().id("dk-memory").tooltip("Memory the running containers use").text_size(11).text_color(t.muted).child(`${size(memory)} in use`))))
+        .when(memory > 0, (e) => e.child(div().id("dk-memory").tooltip("Memory the running containers use").text_size(11).text_color(t.muted).child(`${size(memory)} in use`)))
+        .when(ready && this.sectionKeys.length > 0, (e) => {
+          const folded = new Set(shared(FOLDED) ?? []), all = this.sectionKeys.every((k) => folded.has(k));
+          return e.child(this.iconButton("dk-fold-all", all ? "expand" : "collapse", all ? "Expand all groups" : "Collapse all groups", () => this.toggleAll(), t));
+        }))
       .when(!ready, (e) => e.child(this.empty(t)))
       .when(ready, (e) => e.child(div().flex_1().min_h(60).when(Boolean(this.selected), (el) => el.max_h(this.listHeight)).relative()
           .when(Boolean(this.selected), (el) => el.border_b(1).border_color(t.border))
