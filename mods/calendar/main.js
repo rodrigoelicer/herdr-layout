@@ -156,7 +156,7 @@ export default class Calendar extends View {
     const soon = next && next.start - now <= SOON;
     const e = soon ? next : current[0] ?? next;
     const open = () => run("tabs-graph.calendar");
-    if (!e) return bar.child(link("cal-none", "No more meetings today", open));
+    if (!e) return bar;
     const lead = e.start - now, on = lead <= 0;
     const when = on ? `${span(e.end - now)} left` : lead <= 3_600_000 ? `in ${span(lead)}` : `at ${e.startLabel}`;
     const more = on && current.length > 1 ? ` +${current.length - 1}` : "";
