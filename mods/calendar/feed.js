@@ -6,12 +6,18 @@
 import { exec, readTextFile, home, appHome, shared, setShared, window } from "herdr";
 
 export const DAYS = 7;
-const FRESH = 60_000, BACKGROUND = 180_000, READING = 30_000;
+// How long a read may take before it is taken to have died (Herdr quit mid-read leaves its
+// marker in shared state, which is kept on disk); authorize waits on a person.
+const FRESH = 60_000, BACKGROUND = 180_000, READING = 30_000, AUTHORIZING = 150_000;
 const app = () => `${appHome()}/mods/calendar/helper/build/HerdrCalendar.app`;
 const file = (name) => `${home()}/Library/Caches/herdr-calendar/${name}.json`;
 
 export const feed = () => shared("calendar.feed") ?? { at: 0, error: null };
-export const reading = () => shared("calendar.reading") ?? null;
+// The read in progress, or null; one older than its limit counts as none.
+export function reading() {
+  const r = shared("calendar.reading");
+  return r && Date.now() - r.at < (r.mode === "authorize" ? AUTHORIZING : READING) ? r : null;
+}
 
 // A read is redone after a minute, or three while the window is in the background.
 export function stale(at = feed().at) {
@@ -45,13 +51,12 @@ async function helper(mode, args, name, { visible = false, timeout = 20_000, mat
 // The shared week. mode "authorize" brings up macOS's calendar access prompt and waits
 // for the answer; `refresh` asks the accounts to sync first.
 export async function read(mode = "events", { refresh = false } = {}) {
-  const busy = reading();
-  if (busy && Date.now() - busy.at < (busy.mode === "authorize" ? 150_000 : READING)) return;
+  if (reading()) return;
   setShared("calendar.reading", { at: Date.now(), mode });
   let error = null;
   try {
     await helper(mode, ["--days", String(DAYS), ...(refresh ? ["--refresh"] : [])], "events",
-      mode === "authorize" ? { visible: true, timeout: 150_000 } : {});
+      mode === "authorize" ? { visible: true, timeout: AUTHORIZING } : {});
   } catch (e) { error = e instanceof HelperMissing ? "helper" : String(e?.message ?? e); }
   setShared("calendar.feed", { at: Date.now(), error });
   setShared("calendar.reading", null);
