@@ -19,6 +19,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 | `mods/calendar` | Meetings from macOS Calendar (Google and Outlook accounts added in Internet Accounts), one day at a time with each meeting's details, a status-bar strip, an alert on the Calendar button from 30 minutes before, and a reminder 5 minutes before |
 | `mods/memory` | A status-bar chip with macOS memory pressure, the share in use and swap, and a list of what is using memory (apps summed), with Stop for your own processes outside apps |
 | `mods/ticket` | A status-bar chip with the ticket named in the focused terminal's branch, which opens it (set up below) |
+| `mods/jwt` | A status-bar chip, Cmd-Shift-J and a palette entry ("Copy JWT") that copy an access token printed by a command you set (set up below) |
 
 ### Local changes to git-graph
 
@@ -51,6 +52,14 @@ and the link it opens, `{id}` standing for the ticket.
 
 ```json
 { "ABC": "https://linear.app/<workspace>/issue/{id}" }
+```
+
+The JWT chip reads `jwt.json` in this folder, which git ignores: the command whose standard
+output is the token, and the folder it runs in. A line it prints on standard error goes in
+the toast. Without the file the chip stays empty.
+
+```json
+{ "dir": "~/code/my-app", "command": ["just", "local", "token"] }
 ```
 
 The Docker panel can split a compose project into groups, read from `docker-groups.json` in

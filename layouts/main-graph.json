@@ -224,6 +224,16 @@
               }
             },
             {
+              "id": "status-jwt",
+              "type": "block",
+              "content": {
+                "mod": "jwt"
+              },
+              "size": {
+                "px": 84
+              }
+            },
+            {
               "id": "status-memory",
               "type": "block",
               "content": {

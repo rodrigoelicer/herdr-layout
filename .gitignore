@@ -25,6 +25,7 @@
 !/mods/files-edit/
 !/mods/git-changes/
 !/mods/git-graph/
+!/mods/jwt/
 !/mods/memory/
 !/mods/tabs-graph/
 !/mods/ticket/

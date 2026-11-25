@@ -1,0 +1,4 @@
+{
+  "place": "none",
+  "palette": [{ "title": "Copy JWT", "command": "jwt.copy", "words": "token access bearer clipboard" }]
+}
