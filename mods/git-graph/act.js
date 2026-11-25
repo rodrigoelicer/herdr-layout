@@ -32,7 +32,9 @@ export function openDialog(action, ctx) {
   return true;
 }
 
+// The changes list sits in the sidebar (git-changes): leave the graph for the terminals
+// (tabs-graph's toggle passes the keyboard back too) and unfold that section.
 export function showChanges() {
-  run("layout.select", { stack: "panel-body", child: "changes" });
-  run("layout.show", { id: "panel" });
+  run("tabs-graph.graph");
+  run("git-changes.reveal");
 }

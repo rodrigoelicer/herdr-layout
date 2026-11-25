@@ -2,13 +2,15 @@
 // commit) for the focused pane's repository, or `props.folder` when opened as
 // a pane. Labels take double-clicks (checkout) and right-clicks (menus).
 import { div, svg, PathBuilder } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
-import { spaces, panes, focused, layout, exec, watchFolder, readTextFile, theme, settings, props, shared, setShared, openOverlay, home, notify, knownAgents, updates } from "herdr";
+import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
+import { spaces, panes, focused, layout, exec, watchFolder, readTextFile, theme, settings, props, shared, setShared, openOverlay, home, notify, knownAgents, updates, nextCommand, run } from "herdr";
 import { layoutLanes } from "./lanes.js";
-import { READ, STATUS, UNCOMMITTED, LABEL, logArgs, parseLog, parseStatus, withUncommitted, labelsOf, hitLabel,
+import { READ, STATUS, STASHES, UNCOMMITTED, LABEL, logArgs, liveFilter, parseLog, parseStatus, parseStashes, withUncommitted, withStashes, labelsOf, hitLabel,
   menuFor, menuHeight, fileArgs, joinFiles, diffArgs, diffRows } from "./git.js";
 import { perform, openDialog, showChanges } from "./act.js";
 import { icon } from "./menu.js";
+import { Find } from "./find.js";
+import { BRANCHES, branchesHeight } from "./branches.js";
 import { available, check, openUpdate, newer } from "./update.js";
 import { depthOf, unsearched, findArgs, parseFound, REPO_STATUS, LATEST_TAG, FETCH, REMOTES, fetchable, parseRepoStatus, parseRemotes, webUrl, syncOf } from "./repos.js";
 
@@ -25,6 +27,8 @@ function paneFrame(node) {
   for (const child of children) { const frame = paneFrame(child); if (frame) return frame; }
   return null;
 }
+
+const findNode = (node, id) => (node?.id === id ? node : (node?.children ?? []).reduce((found, child) => found ?? findNode(child, id), null));
 
 function location(folder) {
   if (folder) return { cwd: folder, on: null };
@@ -77,7 +81,12 @@ const tilde = (path, on) => (!on && path?.startsWith(home()) ? "~" + path.slice(
 const brief = (c) => ({ hash: c.hash, subject: c.subject, parents: c.parents });
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const sameFiles = (a, b) => a.length === b.length && a.every((f, i) => f.path === b[i].path && f.status === b[i].status);
-const scopeOf = ({ all, remotes }) => `${all} ${remotes}`;
+// What a read walked: Remotes, and the repository's branch picks as saved (Branches dropdown).
+const scopeOf = (remotes, picks) => JSON.stringify([remotes, picks ?? null]);
+// A repository's branch picks, by machine and root: an array of refs, or null for every branch.
+const pickKey = (root, on) => `${on ?? ""}:${root}`;
+const picksOn = (on) => (root) => { const v = (shared(BRANCHES) ?? {})[pickKey(root, on)]; return Array.isArray(v) ? v : null; };
+const stashesShown = () => shared("git-graph.stashes") !== false;
 // Folders kept as they were last read, and commits' details (a commit never changes).
 const SEEN = 24, DETAILS = 200;
 const keep = (map, key, value, max) => { map.delete(key); map.set(key, value); if (map.size > max) map.delete(map.keys().next().value); };
@@ -88,8 +97,8 @@ const keep = (map, key, value, max) => { map.delete(key); map.set(key, value); i
 const folderState = () => ({
   state: "loading", root: null, on: null, cwd: null, error: null,
   workspace: null, statuses: new Map(), opened: null, skipped: false,
-  base: [], commits: [], rows: [], lanes: 1, labels: new Map(), index: new Map(), hasMore: false, limit: PAGE, files: [], ctx: null,
-  head: null, current: null, branches: [], remoteNames: [], signature: null, scope: null, moreAsked: null,
+  base: [], stashes: [], commits: [], rows: [], lanes: 1, labels: new Map(), index: new Map(), hasMore: false, limit: PAGE, files: [], ctx: null,
+  head: null, current: null, branches: [], remoteBranches: [], remoteNames: [], filter: null, signature: null, scope: null, moreAsked: null,
   selected: null, details: null, diff: null,
 });
 
@@ -98,24 +107,36 @@ const folderState = () => ({
 // status: false leaves the working tree unread. `git status` runs the clean
 // filters a repository's own config defines, so a folder is only read ahead
 // (warm) for its history and refs; its uncommitted row comes when it's shown.
-async function readFolder(cwd, on, { all, remotes, limit, status: withStatus = true }) {
+// picks(root): the repository's saved branch picks. They belong to the repository, known for
+// sure only once rev-parse answers, so the history is walked with the picks of `root` (the
+// folder's repository last time) and walked again when the repository's own differ.
+async function readFolder(cwd, on, { remotes, limit, status: withStatus = true, picks = () => null, root: known = null }) {
   const git = (args) => exec("git", [...READ, ...args], { cwd, on });
-  const [top, log, head, current, branches, remoteNames, status] = await Promise.all([
-    // One commit past the page says whether there are more, as Git Graph asks.
-    exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }), git(logArgs({ all, remotes, limit: limit + 1 })),
+  // One commit past the page says whether there are more, as Git Graph asks.
+  const walk = (refs) => git(logArgs({ refs, remotes, limit: limit + 1 }));
+  const guess = known ? picks(known) : null;
+  let [top, log, head, current, refList, remoteNames, status, stashes] = await Promise.all([
+    exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }), walk(guess),
     git(["rev-parse", "--verify", "-q", "HEAD"]), git(["symbolic-ref", "-q", "--short", "HEAD"]),
-    git(["for-each-ref", "--format=%(refname)", "refs/heads"]), git(["remote"]), withStatus ? git(STATUS) : null]);
+    git(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"]), git(["remote"]), withStatus ? git(STATUS) : null, git(STASHES)]);
   if (top.code !== 0) return { state: "norepo", cwd, on };
+  const root = top.stdout.trim(), refNames = refList.stdout.split("\n").filter(Boolean);
+  const live = { remotes, refs: new Set(refNames), head: head.code === 0 };
+  // A pick deleted since is left out; with none left the graph walks every branch.
+  const filter = liveFilter(picks(root), live), walked = guess ? liveFilter(guess, live) ?? "none" : null;
+  if (JSON.stringify(filter) !== JSON.stringify(walked)) log = await walk(filter);
   // A log that fails without a HEAD is a repository with no commits yet.
   if (log.code !== 0 && head.code === 0) throw new Error(log.stderr.trim());
   const base = log.code === 0 ? parseLog(log.stdout) : [];
   return {
-    root: top.stdout.trim(), on, cwd, base: base.slice(0, limit), limit, hasMore: base.length > limit,
+    root, on, cwd, base: base.slice(0, limit), limit, hasMore: base.length > limit, filter,
     head: head.code === 0 ? head.stdout.trim() : null, current: current.code === 0 ? current.stdout.trim() : null,
-    branches: branches.stdout.split("\n").filter(Boolean).map((r) => r.replace(/^refs\/heads\//, "")),
+    branches: refNames.filter((r) => r.startsWith("refs/heads/")).map((r) => r.slice(11)),
+    remoteBranches: refNames.filter((r) => r.startsWith("refs/remotes/") && !r.endsWith("/HEAD")).map((r) => r.slice(13)),
     remoteNames: remoteNames.stdout.split("\n").filter(Boolean),
     files: status?.code === 0 ? parseStatus(status.stdout) : [],
-    signature: [log.stdout, head.stdout, current.stdout, branches.stdout, remoteNames.stdout].join("\0"), scope: scopeOf({ all, remotes }),
+    stashes: stashes.code === 0 ? parseStashes(stashes.stdout) : [],
+    signature: [log.stdout, head.stdout, current.stdout, refList.stdout, remoteNames.stdout, stashes.stdout].join("\0"), scope: scopeOf(remotes, picks(root)),
   };
 }
 
@@ -145,7 +166,7 @@ export class Graph {
     // A scrollbar finds its list by name: each copy (panel, pane) needs its own.
     this.listId = `graph-rows-${Math.random().toString(36).slice(2)}`;
     this.diffId = `${this.listId}-diff`;
-    this.all = true; this.remotes = true; this.wide = false; this.graphMax = 160; this.scale = null;
+    this.remotes = true; this.wide = false; this.graphMax = 160; this.scale = null;
     this.watchToken = 0; this.seenChange = shared("git-graph.changed");
     this.cols = withDefaults(); this.drag = null;
     this.detail = Number(shared("git-graph.details")) || 0; this.seenDetail = this.detail;
@@ -157,6 +178,18 @@ export class Graph {
     // Herdr's agents per machine, for a row's "New … tab" (as its + menu lists them).
     this.agents = new Map();
     this.handle = cx.focus_handle();
+    this.listScroll = VirtualListScrollHandle.new();
+    this.find = new Find(this);
+    // "git-graph.find" opens the find bar; "git-graph.focus" gives the graph the
+    // keyboard (the tab bar sends it when the graph takes the work area).
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "find" && this.state === "ready") this.find.show(cx);
+        else if (command === "focus") this.handle.focus();
+        cx.notify();
+      }
+    });
     this.reset();
     this.refresh(cx);
     cx.timer.after(1500, (cx) => this.warm(cx));
@@ -180,7 +213,7 @@ export class Graph {
     }
     this.context = context; this.reset(); this.loading = null;
     const kept = this.seen.get(context);
-    if (kept && (kept.state === "workspace" || (kept.state === "norepo" ? !kept.warmed : kept.scope === scopeOf(this)))) {
+    if (kept && (kept.state === "workspace" || (kept.state === "norepo" ? !kept.warmed : kept.scope === scopeOf(this.remotes, picksOn(kept.on)(kept.root))))) {
       Object.assign(this, kept);
       // A folder read ahead has its history but no table yet.
       if (this.root && !this.commits.length) this.build();
@@ -204,9 +237,9 @@ export class Graph {
     cx.spawn(async () => {
       try {
         for (const [key, { cwd, on }] of order) {
-          const scope = scopeOf(this);
-          const read = await readFolder(cwd, on, { all: this.all, remotes: this.remotes, limit: PAGE, status: false }).catch(() => null);
-          if (read && key !== this.context && !this.seen.has(key) && scope === scopeOf(this)) {
+          const scope = () => JSON.stringify([this.remotes, shared(BRANCHES) ?? null]), before = scope();
+          const read = await readFolder(cwd, on, { remotes: this.remotes, limit: PAGE, status: false, picks: picksOn(on) }).catch(() => null);
+          if (read && key !== this.context && !this.seen.has(key) && before === scope()) {
             // A folder that isn't a repository may hold some: entering it searches (Manygit).
             keep(this.seen, key, { ...folderState(), state: read.state ?? "ready", ...read, warmed: read.state === "norepo" }, SEEN);
           }
@@ -222,7 +255,7 @@ export class Graph {
     if (context !== this.context) { this.enter(context); full = true; }
     if (!cwd) { this.state = "nofolder"; return; }
     // A repository opened from the Manygit list loads in place of the folder.
-    const { all, remotes, limit } = this, opened = this.opened;
+    const { remotes, limit } = this, opened = this.opened;
     const loadKey = JSON.stringify([context, opened]);
     if (this.loading?.key === loadKey) { this.again = this.again === "full" || full ? "full" : "status"; return; }
     // Each load has its own id: opening a repository and coming back can't revive an older one.
@@ -232,7 +265,7 @@ export class Graph {
     cx.spawn(async (cx) => {
       try {
         if (full || !this.root) {
-          const read = await readFolder(opened ?? cwd, on, { all, remotes, limit });
+          const read = await readFolder(opened ?? cwd, on, { remotes, limit, picks: picksOn(on), root: this.root });
           if (stale()) return;
           if (read.state === "norepo") {
             if (opened) { this.state = "error"; this.error = `${tilde(opened, on)} isn't a git repository any more.`; return; }
@@ -371,7 +404,8 @@ export class Graph {
   }
 
   build() {
-    const commits = withUncommitted(this.base, this.files.length, this.head);
+    const listed = stashesShown() ? withStashes(this.base, this.stashes) : this.base;
+    const commits = withUncommitted(listed, this.files.length, this.head);
     const { rows, width } = layoutLanes(commits);
     this.commits = commits; this.rows = rows; this.lanes = width;
     this.labels = new Map(commits.map((c) => [c.hash, labelsOf(c, this.remotes)]));
@@ -415,7 +449,20 @@ export class Graph {
   }
 
   loadMore(cx) { this.limit += PAGE; this.refresh(cx); cx.notify(); }
-  setScope(all, cx) { if (this.all !== all) { this.all = all; this.limit = PAGE; this.refresh(cx); } cx.notify(); }
+  // The Branches dropdown: it saves this repository's picks, and render() reads the graph again.
+  openBranches() {
+    if (!this.root) return;
+    const remote = this.remotes ? this.remoteBranches.length : 0;
+    openOverlay({ mod: "git-graph", kind: "popup", at: "pointer", width: 320, height: branchesHeight(this.branches.length, remote),
+      props: { role: "branches", key: pickKey(this.root, this.on), current: this.current, branches: this.branches, remoteBranches: this.remoteBranches, remotes: this.remotes } });
+  }
+
+  branchesLabel() {
+    const f = this.filter;
+    if (!f) return "All branches";
+    if (f.length > 1) return `${f.length} branches`;
+    return f[0] === "HEAD" ? "Current branch" : f[0].replace(/^refs\/(heads|remotes)\//, "");
+  }
   setRemotes(cx) { this.remotes = !this.remotes; this.refresh(cx); cx.notify(); }
 
   fetch(cx) {
@@ -532,6 +579,7 @@ export class Graph {
     const x = (e.local_position?.x ?? 0) / this.unit();
     const hit = commit.uncommitted ? null : hitLabel(this.labels.get(key), x, this.graphWidth(), this.labelLimit());
     const target = commit.uncommitted ? { kind: "uncommitted", commit: brief(commit), staged: this.files.some((f) => f.staged) }
+      : commit.stash ? { kind: "stash", name: commit.stash, commit: brief(commit) }
       : hit && hit.part.kind !== "head" ? { kind: hit.part.kind, name: hit.part.name, commit: brief(commit) }
       : { kind: "commit", commit: brief(commit) };
     const items = menuFor(target, this.ctx);
@@ -546,9 +594,47 @@ export class Graph {
     cx.notify();
   }
 
+  // ↑ and ↓ move the selection a row, opening its details as a click does. With nothing
+  // selected they start at HEAD. Held keys outrun git: a row's files load once the selection rests.
+  step(by, cx) {
+    const n = this.commits.length, at = this.index.get(this.selected);
+    if (!n) return;
+    const i = at === undefined ? Math.max(0, this.commits.findIndex((c) => c.head)) : Math.min(n - 1, Math.max(0, at + by));
+    if (i === at) return;
+    const commit = this.commits[i], hash = commit.hash;
+    this.selected = hash; this.diff = null;
+    this.details = (!commit.uncommitted && this.commitDetails.get(this.detailsKey(hash))) || null;
+    this.listScroll.scroll_to_item(i, "top");
+    if (!this.details) cx.timer.after(120, (cx) => { if (this.selected === hash && !this.details) { this.loadDetails(commit, cx); cx.notify(); } });
+    cx.notify();
+  }
+
+  // A changed file in the working tree, in the Files mod's editor: in a tab of its own, or with
+  // `beside` next to the current tab's terminals, as a click (or Cmd/Ctrl-click) in its tree.
+  openInEditor(path, beside, cx) {
+    const root = this.root, on = this.on, full = `${root}/${path}`;
+    cx.spawn(async (cx) => {
+      const there = await exec("test", ["-f", full], { on }).then((r) => r.code === 0).catch(() => false);
+      if (!there) { notify({ title: "Not in the working tree", body: `${path} isn't in the folder now, so there's no file to open.`, level: "warning" }); return; }
+      // The Files tree takes the request (files-edit/common.js reads this key) and clears it.
+      const ask = { file: full, root, on, beside: Boolean(beside), n: Date.now() };
+      setShared("files-edit.ask", ask);
+      // The full-width graph covers the tabs: show them, as the Git button does.
+      if (findNode(layout(), "work-view")?.active === "graph") run("layout.select", { stack: "work-view", child: "work-body" });
+      // No Files tree running took it: open the editor in a tab directly.
+      cx.timer.after(1500, () => {
+        if (shared("files-edit.ask")?.n !== ask.n) return;
+        setShared("files-edit.ask", null);
+        run("tab.new", { name: path.split("/").pop(), mod: "files-edit", props: { slot: `g${ask.n.toString(36)}`, file: full, root, on } });
+      });
+    });
+  }
+
+  detailsKey(hash) { return `${this.on}\0${this.root}\0${hash}`; }
+
   loadDetails(commit, cx) {
     const hash = commit.hash, git = (args) => exec("git", [...READ, ...args], { cwd: this.root, on: this.on });
-    const key = `${this.on}\0${this.root}\0${hash}`, known = !commit.uncommitted && this.commitDetails.get(key);
+    const key = this.detailsKey(hash), known = !commit.uncommitted && this.commitDetails.get(key);
     if (known) { this.details = known; return; }
     cx.spawn(async (cx) => {
       try {
@@ -558,11 +644,14 @@ export class Graph {
           const stats = joinFiles(this.files.map((f) => `${f.status}\t${f.path}`).join("\n"), numstat.stdout);
           details = { files: stats.slice(0, 500), more: Math.max(0, stats.length - 500) };
         } else {
-          const args = fileArgs(commit);
-          const [body, status, numstat] = await Promise.all([git(["show", "-s", "--format=%an%x1f%ae%x1f%cn%x1f%ct%x1f%B", hash]), git(args.status), git(args.numstat)]);
+          // A stash that kept untracked files holds them in a commit of their own (its third parent).
+          const args = fileArgs(commit), extra = commit.untracked ? fileArgs({ hash: commit.untracked, parents: [] }) : null;
+          const [body, status, numstat, newStatus, newNumstat] = await Promise.all([git(["show", "-s", "--format=%an%x1f%ae%x1f%cn%x1f%ct%x1f%B", hash]),
+            git(args.status), git(args.numstat), extra && git(extra.status), extra && git(extra.numstat)]);
           if (body.code !== 0) throw new Error(body.stderr.trim());
           const [author, email, committer, committed, message] = body.stdout.split("\x1f");
-          const files = joinFiles(status.stdout, numstat.stdout);
+          const files = [...joinFiles(status.stdout, numstat.stdout),
+            ...(extra ? joinFiles(newStatus.stdout, newNumstat.stdout).map((f) => ({ ...f, from: commit.untracked })) : [])];
           details = { author, email, committer, committed: Number(committed), message: (message ?? "").trim(), files: files.slice(0, 500), more: Math.max(0, files.length - 500) };
           keep(this.commitDetails, key, details, DETAILS);
         }
@@ -583,7 +672,7 @@ export class Graph {
           rows = text === null || text.includes("\0") ? [{ kind: "", text: "Binary or unreadable file" }]
             : diffRows(`@@ -0,0 +1 @@\n${text.slice(0, 400000).split("\n").slice(0, 3000).map((l) => `+${l}`).join("\n")}`);
         } else {
-          const r = await exec("git", [...READ, ...diffArgs(commit, file.path)], { cwd: this.root, on: this.on });
+          const r = await exec("git", [...READ, ...diffArgs(file.from ? { hash: file.from, parents: [] } : commit, file.path)], { cwd: this.root, on: this.on });
           if (r.code !== 0) throw new Error(r.stderr.trim());
           rows = diffRows(r.stdout) ?? [{ kind: "", text: file.binary ? "Binary file changed" : "No text changes" }];
         }
@@ -615,18 +704,19 @@ export class Graph {
     const dot = div().absolute().left(x(row.lane) - 4).top(this.rowH() / 2 - 4).size(8).rounded(4);
     return div().relative().flex_none().w(width).h(this.rowH()).overflow_hidden()
       .children([...paths.values()].map(({ p, color }) => window.paint_path(p.build(), color).absolute().top(0).left(0).size_full()))
-      // HEAD is a ring, as in Git Graph; uncommitted changes a gray one.
-      .child(commit.head || commit.uncommitted ? dot.bg(t.background).border(2).border_color(color) : dot.bg(color));
+      // HEAD is a ring, as in Git Graph; uncommitted changes a gray one; a stash a ring round a dot.
+      .child(commit.stash ? dot.bg(t.background).border(2).border_color(color).flex().items_center().justify_center().child(div().size(2).rounded(1).bg(color))
+        : commit.head || commit.uncommitted ? dot.bg(t.background).border(2).border_color(color) : dot.bg(color));
   }
 
   label(label, color, t, mono) {
     const current = label.kind === "branch" && label.head;
-    const edge = label.kind === "tag" ? t.ansi3 : label.kind === "head" ? t.accent : color;
+    const edge = label.kind === "tag" ? t.ansi3 : label.kind === "head" ? t.accent : label.kind === "stash" ? t.muted : color;
     return h_flex().flex_none().w(label.width).h(18).rounded(5).border_1().border_color(edge).overflow_hidden()
       .when(current, (e) => e.bg(color)).when(label.kind === "head", (e) => e.bg(t.accent))
       .children(label.parts.map((part, i) => {
-        const fg = current || part.kind === "head" ? t.background : part.kind === "tag" ? t.ansi3 : i > 0 ? t.muted : t.foreground;
-        const glyph = part.kind === "branch" ? (part.head ? "check" : "branch") : part.kind === "tag" ? "tag" : "cloud";
+        const fg = current || part.kind === "head" ? t.background : part.kind === "tag" ? t.ansi3 : i > 0 || part.kind === "stash" ? t.muted : t.foreground;
+        const glyph = part.kind === "branch" ? (part.head ? "check" : "branch") : part.kind === "tag" ? "tag" : part.kind === "stash" ? "stash" : "cloud";
         return h_flex().w(part.width).h_full().flex_none().px(LABEL.PAD).gap(3).items_center().overflow_hidden()
           .when(i > 0, (e) => e.border_l(1).border_color(edge).bg(current ? t.background + "33" : edge + "1f"))
           .when(Boolean(part.icon), (e) => e.child(svg(icon(glyph)).size(10).flex_none().text_color(fg)))
@@ -637,9 +727,10 @@ export class Graph {
   row(i, t, colors, mono, width) {
     const commit = this.commits[i], row = this.rows[i], color = colors[row.lane % colors.length];
     // Merge commits are muted, as Git Graph does by default.
-    const fg = commit.uncommitted ? t.muted : commit.parents.length > 1 ? t.dim : t.foreground;
+    const fg = commit.uncommitted || commit.stash ? t.muted : commit.parents.length > 1 ? t.dim : t.foreground, found = this.find.mark(commit.hash);
     return h_flex().id(`c-${commit.hash}`).w_full().h(this.rowH()).flex_none().pr(10).gap(LABEL.GAP).items_center().overflow_hidden()
-      .when(commit.head, (e) => e.bg(color + "14")).when(this.selected === commit.hash, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .when(commit.head, (e) => e.bg(color + "14")).when(Boolean(found), (e) => e.bg(t.accent + (found === "current" ? "47" : "1c")))
+      .when(this.selected === commit.hash, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
       .child(this.graphCell(row, commit, colors, t, width))
       // Labels and description clip together, so many labels never push the fixed columns out.
       .child(h_flex().flex_1().min_w(0).h_full().gap(LABEL.GAP).items_center().overflow_hidden()
@@ -766,18 +857,22 @@ export class Graph {
 
 
   toolbar(t) {
-    const segment = (id, text, on, action) => div().id(id).h(22).px(9).flex().items_center().rounded(5).text_size(11.5).cursor_pointer()
-      .bg(on ? t.raised : t.background).text_color(on ? t.foreground : t.muted).when(on, (e) => e.border_1().border_color(t.border))
-      .hover((s) => s.text_color(t.foreground)).on_click(action).child(text);
+    const check = (id, text, on, action) => h_flex().id(id).h(24).px(6).gap(6).items_center().rounded(6).cursor_pointer().text_size(11.5).text_color(t.muted)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(action)
+      .child(div().size(13).rounded(3).border_1().border_color(on ? t.accent : t.input).when(on, (e) => e.bg(t.accent)).flex().items_center().justify_center()
+        .when(on, (e) => e.child(svg(icon("check")).size(10).text_color(t.accent_foreground))))
+      .child(text);
     return h_flex().h(34).flex_none().px(10).gap(8).items_center().border_b(1).border_color(t.border)
-      .child(h_flex().p(2).gap(2).rounded(7).bg(t.background).border_1().border_color(t.border)
-        .child(segment("graph-all", "All branches", this.all, (_e, cx) => this.setScope(true, cx)))
-        .child(segment("graph-current", "Current", !this.all, (_e, cx) => this.setScope(false, cx))))
-      .child(h_flex().id("graph-remotes").h(24).px(6).gap(6).items_center().rounded(6).cursor_pointer().text_size(11.5).text_color(t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => this.setRemotes(cx))
-        .child(div().size(13).rounded(3).border_1().border_color(this.remotes ? t.accent : t.input).when(this.remotes, (e) => e.bg(t.accent)).flex().items_center().justify_center()
-          .when(this.remotes, (e) => e.child(svg(icon("check")).size(10).text_color(t.accent_foreground))))
-        .child("Remotes"));
+      .child(h_flex().id("graph-branches").tooltip("Choose the branches to show").accessibility_label("Choose the branches to show").h(24).min_w(0).pl(8).pr(6).gap(6)
+        .items_center().rounded(6).border_1().border_color(this.filter ? t.accent : t.border).bg(this.filter ? t.accent + "1f" : t.raised).cursor_pointer()
+        .text_size(11.5).text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click(() => this.openBranches())
+        .child(svg(icon("branch")).size(12).flex_none().text_color(this.filter ? t.accent : t.muted))
+        .child(div().min_w(0).max_w(220).truncate().child(this.branchesLabel()))
+        .child(svg(icon("chevron-down")).size(12).flex_none().text_color(t.muted)))
+      .child(check("graph-remotes", "Remotes", this.remotes, (_e, cx) => this.setRemotes(cx)))
+      .child(check("graph-stashes", "Stashes", stashesShown(), () => setShared("git-graph.stashes", !stashesShown())))
+      .child(div().flex_1())
+      .child(this.iconButton("graph-find", "search", "Find commits (Cmd+F or Ctrl+F)", null, this.find.open, (_e, cx) => (this.find.open ? this.find.hide(cx) : this.find.show(cx)), t));
   }
 
   columns(t, width) {
@@ -812,6 +907,7 @@ export class Graph {
         // Rows of a virtual list can't hold their own handlers: the list reports the row's key.
         .on_item_click((key, cx) => this.clicked(key, cx))
         .on_item_secondary_click((key, e, cx) => this.contextMenu(key, e, cx))
+        .track_scroll(this.listScroll)
         .size_full())
       .child(Scrollbar.vertical(this.listId).viewport_from_layout().absolute().inset_0());
   }
@@ -840,7 +936,7 @@ export class Graph {
                 (range) => rows.slice(range.start, range.end).map((r) => this.diffRow(r, t))).size_full())))
             .child(Scrollbar.vertical(this.diffId).viewport_from_layout().absolute().inset_0())));
     }
-    const title = commit.uncommitted ? "Uncommitted changes" : `Commit ${commit.hash.slice(0, 8)}`;
+    const title = commit.uncommitted ? "Uncommitted changes" : commit.stash ? `Stash ${commit.stash}` : `Commit ${commit.hash.slice(0, 8)}`;
     const body = v_flex().id("graph-details").flex_1().min_h(0).overflow_y_scrollbar().px(14).py(10).gap(4);
     const pane = (content) => v_flex().flex_none().h(this.detailHeight())
       .child(grip)
@@ -875,7 +971,15 @@ export class Graph {
           .child(div().w(12).flex_none().text_size(11).text_color(sc).child(f.status))
           .child(h_flex().flex_1().min_w(0).child(div().text_color(t.dim).truncate().child(parts.length ? parts.join("/") + "/" : "")).child(div().min_w(0).truncate().child(name)))
           .when(f.add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${f.add}`)))
-          .when(f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)));
+          .when(f.del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${f.del}`)))
+          // A file deleted here has nothing to open; its place stays, so the buttons line up.
+          .child(f.status === "D" ? div().w(22).flex_none()
+            : div().id(`gf-open-${i}`).tooltip("Open in editor (Cmd/Ctrl-click: beside the terminals)").accessibility_label("Open in editor")
+              .size(22).flex_none().flex().items_center().justify_center().rounded(5).text_color(t.dim).cursor_pointer()
+              .hover((s) => s.bg(t.selected).text_color(t.foreground))
+              .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+              .on_click((e, cx) => { cx.stop_propagation(); this.openInEditor(f.path, e.modifiers?.platform || e.modifiers?.control, cx); })
+              .child(svg(icon("open")).size(13)));
       }))
       .when(d.more > 0, (e) => e.child(div().text_size(11).text_color(t.dim).child(`and ${d.more} more`))));
   }
@@ -916,6 +1020,16 @@ export class Graph {
     // New settings: a depth searches again, tags read every row again.
     const setting = `${depthSetting()} ${tagsShown()}`;
     if (setting !== this.seenSetting) { const first = this.seenSetting === undefined; this.seenSetting = setting; if (!first && !this.opened) this.refresh(cx); }
+    // The Branches dropdown saved new picks for this repository: walk the history again from its top.
+    const picks = this.root ? `${pickKey(this.root, this.on)}\0${JSON.stringify(picksOn(this.on)(this.root))}` : null;
+    if (picks !== this.seenPicks) {
+      const same = this.seenPicks?.startsWith(`${pickKey(this.root, this.on)}\0`);
+      this.seenPicks = picks;
+      if (same) { this.limit = PAGE; this.refresh(cx); }
+    }
+    // Stashes are read with the history either way: the box only lays the rows out again.
+    const stashes = stashesShown();
+    if (stashes !== this.seenStashes) { const first = this.seenStashes === undefined; this.seenStashes = stashes; if (!first && this.root) this.build(); }
     const t = theme(), mono = settings().font_family ?? "JetBrains Mono", ready = this.state === "ready";
     return v_flex().id("git-graph").size_full().min_h(0).rounded(paneFrame(layout())?.radius ?? 0).overflow_hidden().bg(t.background).border_1().border_color(t.border)
       .text_color(t.foreground).text_size(12.5).track_focus(this.handle)
@@ -923,6 +1037,12 @@ export class Graph {
       .on_mouse_up("left", (_e, cx) => this.endDrag(cx))
       .on_hover((hovered, cx) => { if (!hovered) this.endDrag(cx); })
       .on_key_down((e, cx) => {
+        const m = e.modifiers;
+        if (e.key === "f" && (m.platform || m.control) && !m.alt && ready) { this.find.show(cx); cx.stop_propagation(); return; }
+        if (e.key === "escape" && this.find.open && ready) { this.find.hide(cx); cx.stop_propagation(); return; }
+        if ((e.key === "up" || e.key === "down") && ready && !this.find.typing && !m.platform && !m.control && !m.alt && !m.shift) {
+          this.step(e.key === "up" ? -1 : 1, cx); cx.stop_propagation(); return;
+        }
         if (e.key !== "escape" || !(this.selected || this.opened)) return;
         // Esc closes the dropdown, a diff, then the details, then goes back to the Manygit list.
         if (this.picking) this.picking = false; else if (this.diff) this.diff = null; else if (this.selected) { this.selected = null; this.details = null; } else this.back(cx);
@@ -939,7 +1059,7 @@ export class Graph {
       .child(this.header(t))
       .when(this.state === "workspace", (e) => e.child(this.workspaceList(t)))
       .when(Boolean(this.picking && this.workspace && this.opened), (e) => e.child(this.picker(t)))
-      .when(ready, (e) => e.child(this.toolbar(t)).child(this.columns(t, this.graphWidth())).child(this.list(t, mono))
+      .when(ready, (e) => e.child(this.toolbar(t)).when(this.find.open, (el) => el.child(this.find.bar(t))).child(this.columns(t, this.graphWidth())).child(this.list(t, mono))
         .when(Boolean(this.selected), (el) => el.child(this.detailsPane(t, mono))))
       .when(!ready && this.state !== "workspace", (e) => e.child(this.empty(t)));
   }

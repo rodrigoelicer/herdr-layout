@@ -1,6 +1,6 @@
 // Action execution is separate from the UI so context checks can be tested
 // against disposable repositories. exec has Herdr's (program, argv, options) shape.
-import { READ, commandsFor, gitError } from "./git.js";
+import { READ, STASH_ACTIONS, commandsFor, gitError } from "./git.js";
 
 export async function executeAction(action, values, ctx, exec) {
   const git = (args) => exec("git", args, { cwd: ctx.root, on: ctx.on });
@@ -19,6 +19,12 @@ export async function executeAction(action, values, ctx, exec) {
     const actualBranch = branch.code === 0 ? branch.stdout.trim() : null;
     if (actualHead !== ctx.head || actualBranch !== ctx.current) {
       return { ok: false, stale: true, message: "The repository's branch or HEAD changed. Close this action, refresh the graph, and review it again." };
+    }
+  }
+  if (STASH_ACTIONS.includes(action.type)) {
+    const stash = await git([...READ, "rev-parse", "--verify", "-q", action.selector]);
+    if (stash.code !== 0 || stash.stdout.trim() !== action.hash) {
+      return { ok: false, stale: true, message: "The stash list changed. Close this action, refresh the graph, and review it again." };
     }
   }
   // Staging everything would mark unresolved conflicts resolved and commit their markers.

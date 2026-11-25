@@ -63,7 +63,7 @@ export class Menu {
   }
 
   render(cx) {
-    const t = theme();
+    const t = theme(), danger = (it) => it.action.type.startsWith("delete") || it.action.type === "stashDrop";
     return v_flex().id("git-graph-menu").track_focus(this.handle).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .on_key_down((e, cx) => {
         if (e.key === "down") this.move(1);
@@ -77,11 +77,11 @@ export class Menu {
       .children(this.items.map((it, i) => it.separator
         ? div().mx(7).my(4).h(1).flex_none().bg(t.border)
         : h_flex().id(`gm-${i}`).h(30).flex_none().px(8).gap(9).rounded(7).items_center().cursor_pointer()
-          .text_color(it.action.type.startsWith("delete") ? t.ansi1 : t.foreground)
+          .text_color(danger(it) ? t.ansi1 : t.foreground)
           .when(i === this.at || this.busy === i, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => this.choose(i, cx))
           // An agent's own icon keeps its colors when it isn't drawn tinted.
-          .child(it.image ? image(it.icon).size(14).flex_none() : svg(icon(it.icon)).size(14).flex_none().text_color(it.action.type.startsWith("delete") ? t.ansi1 : t.muted))
+          .child(it.image ? image(it.icon).size(14).flex_none() : svg(icon(it.icon)).size(14).flex_none().text_color(danger(it) ? t.ansi1 : t.muted))
           .child(div().flex_1().min_w(0).truncate().child(this.busy === i ? "Working…" : it.label))));
   }
 }

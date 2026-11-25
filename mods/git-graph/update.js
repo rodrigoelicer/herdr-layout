@@ -10,7 +10,9 @@ export const VERSION = "0.3.3";
 const CHECK = true;
 const REPO = "rabeeh-ta/herdr-git-graph";
 const DAY = 24 * 60 * 60 * 1000;
-export const PROMPT = `Update the git-graph mod from github.com/${REPO}`;
+// This copy carries local changes kept in git (~/.config/herdr-app): copying a release over the
+// folder would drop them, so the update merges it instead.
+export const PROMPT = "Update the git-graph mod: in ~/.config/herdr-app run scripts/update-git-graph.sh with the new release tag, then resolve any merge conflicts in mods/git-graph";
 
 // a > b for tags like v1.2.3.
 export function newer(a, b) {

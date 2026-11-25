@@ -20,13 +20,69 @@ function checkCommit(commit) {
   }
 }
 
-export function logArgs({ all, remotes, limit }) {
+// refs: null walks every branch; otherwise the branches picked in the Branches dropdown,
+// as full ref names ("refs/heads/x", "refs/remotes/origin/x") or "HEAD" (the current branch).
+export function logArgs({ refs, remotes, limit }) {
   // All branches walks local branches, tags, remote branches (with Remotes) and HEAD, as other Git tools do.
   // Not `--all`: it also walks the private refs of other tools, such as the per-turn checkpoints of
   // T3 Code (refs/t3/checkpoints/*), which have no label and show up as orphan commits.
-  // `--ignore-missing` keeps a repository with no commits (no HEAD yet) an empty log.
-  const scope = all ? ["--branches", "--tags", ...(remotes ? ["--remotes"] : []), "--ignore-missing", "HEAD"] : ["HEAD"];
+  // `--ignore-missing` keeps a repository with no commits (no HEAD yet) an empty log, and a picked
+  // branch deleted since out of the walk.
+  const scope = refs ? ["--ignore-missing", ...refs.filter(branchRef)] : ["--branches", "--tags", ...(remotes ? ["--remotes"] : []), "--ignore-missing", "HEAD"];
   return ["log", "-z", ...scope, "--date-order", "--decorate=full", `-n${limit}`, `--format=${FORMAT}`];
+}
+
+// A ref the Branches dropdown may pass to git log: never an option, never another kind of ref.
+export const branchRef = (r) => r === "HEAD" || (typeof r === "string" && /^refs\/(heads|remotes)\//.test(r) && refName(r.replace(/^refs\/(heads|remotes)\//, "")));
+
+// A saved branch selection as git log walks it: what still exists, without remote branches
+// while Remotes is off. null (every branch) when nothing picked is left.
+export function liveFilter(picked, { remotes, refs, head }) {
+  if (!Array.isArray(picked)) return null;
+  const live = picked.filter((r) => branchRef(r) && (r === "HEAD" ? head : refs.has(r)) && (remotes || !r.startsWith("refs/remotes/")));
+  return live.length ? live : null;
+}
+
+// Stashes, newest first: their own commit, the commit they were made on (the first
+// parent; the second is the index, the third the untracked files when there are any).
+const STASH_FORMAT = "%H%x00%P%x00%an%x00%ae%x00%at%x00%gd%x00%s";
+export const STASHES = ["stash", "list", "-z", `--format=${STASH_FORMAT}`];
+const stashName = (s) => typeof s === "string" && /^stash@\{\d+\}$/.test(s);
+// Actions on one stash: they name it as stash@{n}, which shifts when a stash is added or dropped,
+// so execute.js checks it still names the stash the menu was opened on (its hash).
+export const STASH_ACTIONS = ["stashApply", "stashPop", "stashBranch", "stashDrop"];
+
+export function parseStashes(text) {
+  if (!text) return [];
+  const fields = text.split("\0");
+  // Stashes are extra rows: a list git words differently is left out, never an error for the graph.
+  if (fields.pop() !== "" || fields.length % 7 !== 0) return [];
+  const stashes = [];
+  for (let i = 0; i < fields.length; i += 7) {
+    const [hash, parents, author, email, time, selector, subject] = fields.slice(i, i + 7);
+    const [base, , untracked] = parents ? parents.split(" ") : [];
+    if (!objectId(hash) || !objectId(base) || (untracked && !objectId(untracked)) || !stashName(selector) || !/^\d+$/.test(time)) continue;
+    stashes.push({ hash, parents: [base], untracked: untracked ?? null, author, email, time: Number(time), subject,
+      stash: selector, refs: [{ kind: "stash", name: selector }], head: false });
+  }
+  return stashes;
+}
+
+// Stashes drawn among the commits, as Git Graph does: by date, but always above the
+// commit they were made on, so the line runs down to it. A stash whose commit isn't
+// loaded (another branch, or older history) shows once that commit does.
+export function withStashes(commits, stashes) {
+  if (!stashes.length) return commits;
+  const at = new Map(commits.map((c, i) => [c.hash, i])), before = new Map();
+  for (const s of stashes) {
+    const base = at.get(s.parents[0]);
+    if (base === undefined) continue;
+    let i = commits.findIndex((c) => c.time <= s.time);
+    if (i < 0 || i > base) i = base;
+    if (!before.has(i)) before.set(i, []);
+    before.get(i).push(s);
+  }
+  return commits.flatMap((c, i) => [...(before.get(i) ?? []).sort((a, b) => b.time - a.time), c]);
 }
 
 export function parseRefs(text) {
@@ -79,8 +135,8 @@ export function withUncommitted(commits, changes, head) {
 // Labels are drawn at these exact widths (monospace text, fixed padding and
 // icon), so a press can be matched to the label under it: a virtual list's
 // rows can't hold their own handlers.
-export const LABEL = { CHAR: 6.6, PAD: 5, ICON: 13, GAP: 6, MAX: 22, FONT: 11 };
-const fit = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+// Names are shown in full: a long label pushes the description aside, never the fixed columns.
+export const LABEL = { CHAR: 6.6, PAD: 5, ICON: 13, GAP: 6, FONT: 11 };
 const partWidth = (part) => Math.ceil(LABEL.PAD * 2 + (part.icon ? LABEL.ICON : 0) + part.text.length * LABEL.CHAR) + 1;
 
 export function labelsOf(commit, remotesShown = true) {
@@ -89,17 +145,18 @@ export function labelsOf(commit, remotesShown = true) {
     if (ref.kind === "detached") labels.push({ kind: "head", head: true, parts: [{ kind: "head", name: "HEAD", text: "HEAD" }] });
     if (ref.kind !== "branch") continue;
     // A remote branch with the same name rides on its local branch's label, as in Git Graph.
-    const parts = [{ kind: "branch", name: ref.name, text: fit(ref.name, LABEL.MAX), icon: true, head: ref.head }];
+    const parts = [{ kind: "branch", name: ref.name, text: ref.name, icon: true, head: ref.head }];
     for (const remote of remotes) {
       const slash = remote.name.indexOf("/");
       if (remote.name.slice(slash + 1) !== ref.name || paired.has(remote.name)) continue;
       paired.add(remote.name);
-      parts.push({ kind: "remote", name: remote.name, text: fit(remote.name.slice(0, slash), 12) });
+      parts.push({ kind: "remote", name: remote.name, text: remote.name.slice(0, slash) });
     }
     labels.push({ kind: "branch", head: ref.head, parts });
   }
-  for (const remote of remotes) if (!paired.has(remote.name)) labels.push({ kind: "remote", parts: [{ kind: "remote", name: remote.name, text: fit(remote.name, LABEL.MAX), icon: true }] });
-  for (const ref of commit.refs) if (ref.kind === "tag") labels.push({ kind: "tag", parts: [{ kind: "tag", name: ref.name, text: fit(ref.name, LABEL.MAX), icon: true }] });
+  for (const remote of remotes) if (!paired.has(remote.name)) labels.push({ kind: "remote", parts: [{ kind: "remote", name: remote.name, text: remote.name, icon: true }] });
+  for (const ref of commit.refs) if (ref.kind === "tag") labels.push({ kind: "tag", parts: [{ kind: "tag", name: ref.name, text: ref.name, icon: true }] });
+  for (const ref of commit.refs) if (ref.kind === "stash") labels.push({ kind: "stash", parts: [{ kind: "stash", name: ref.name, text: ref.name, icon: true }] });
   // What's checked out comes first.
   labels.sort((a, b) => Number(Boolean(b.head)) - Number(Boolean(a.head)));
   for (const label of labels) {
@@ -168,6 +225,16 @@ export function menuFor(target, ctx) {
       section(item(`Merge into ${cur}…`, "merge", { type: "merge", ref: name, what: `remote branch ${name}` })),
       section(item("Delete remote branch…", "trash", { type: "deleteRemoteBranch", name, remote, branch })),
       section(item("Copy branch name", "copy", { type: "copy", text: name })),
+    ];
+  } else if (target.kind === "stash") {
+    const selector = target.name, hash = c.hash;
+    sections = [
+      section(item("Apply stash…", "stash", { type: "stashApply", selector, hash }),
+        item("Pop stash…", "stash", { type: "stashPop", selector, hash }),
+        item("Create branch from stash…", "plus", { type: "stashBranch", selector, hash })),
+      section(item("Drop stash…", "trash", { type: "stashDrop", selector, hash })),
+      section(item("Copy stash name", "copy", { type: "copy", text: selector }),
+        item("Copy stash hash", "copy", { type: "copy", text: hash })),
     ];
   } else if (target.kind === "tag") {
     const name = target.name;
@@ -262,6 +329,13 @@ export function dialogFor(action, ctx) {
     case "pull": return { title: "Pull", detail: `Fast-forward ${cur} to ${a.upstream}? A pull that can't fast-forward changes nothing.`, confirm: "Pull" };
     case "stash": return { title: "Stash uncommitted changes", inputs: [{ id: "message", label: "Message", value: "", optional: true }],
       checks: [{ id: "untracked", label: "Include untracked files", value: true }], confirm: "Stash" };
+    case "stashApply": return { title: "Apply stash", detail: `Apply ${a.selector} on top of ${cur}, and keep it in the stash list.`,
+      checks: [{ id: "index", label: "Restore its staged changes as staged", value: false }], confirm: "Apply" };
+    case "stashPop": return { title: "Pop stash", detail: `Apply ${a.selector} on top of ${cur}, then drop it from the stash list if it applies cleanly.`,
+      checks: [{ id: "index", label: "Restore its staged changes as staged", value: false }], confirm: "Pop" };
+    case "stashBranch": return { title: "Create branch from stash", detail: `Check out a new branch at the commit ${a.selector} was made on and apply it there. It's dropped if it applies cleanly.`,
+      inputs: [{ id: "name", label: "Branch name", value: "" }], confirm: "Create" };
+    case "stashDrop": return { title: "Drop stash", detail: `Delete ${a.selector}? Its changes are gone from the stash list for good.`, confirm: "Drop", danger: true };
     case "resetUncommitted": return { title: "Reset uncommitted changes", detail: "Reset the working tree to HEAD.", confirm: "Reset",
       choice: { id: "mode", label: "Mode", value: "mixed", options: [
         { value: "mixed", label: "Mixed", detail: "Unstage everything, keep the changes" },
@@ -308,7 +382,8 @@ export function commandsFor(a, v = {}, ctx = {}) {
   if (names.includes(a.type) && !refName(a.name)) throw new Error("Invalid ref name");
   if (["merge", "rebase"].includes(a.type) && !refName(a.ref)) throw new Error("Invalid ref name");
   if (a.type === "deleteRemoteBranch" && (!refName(a.remote) || !refName(a.branch))) throw new Error("Invalid remote branch");
-  if (["checkoutRemote", "createBranch", "addTag", "renameBranch"].includes(a.type) && !refName(String(v.name ?? "").trim())) throw new Error("Invalid ref name");
+  if (["checkoutRemote", "createBranch", "addTag", "renameBranch", "stashBranch"].includes(a.type) && !refName(String(v.name ?? "").trim())) throw new Error("Invalid ref name");
+  if (STASH_ACTIONS.includes(a.type) && (!stashName(a.selector) || !objectId(a.hash))) throw new Error("Invalid stash");
   if (["push", "pushTag"].includes(a.type) && (!refName(v.remote) || !ctx.remotes?.includes(v.remote))) throw new Error("Invalid remote");
   if (a.type === "reset" && !["soft", "mixed", "hard"].includes(v.mode)) throw new Error("Invalid reset mode");
   if (a.type === "resetUncommitted" && !["mixed", "hard"].includes(v.mode)) throw new Error("Invalid reset mode");
@@ -339,6 +414,10 @@ export function commandsFor(a, v = {}, ctx = {}) {
     case "pull": return [["pull", "--ff-only", "--quiet"]];
     case "stash": return [["stash", "push", ...(v.untracked ? ["--include-untracked"] : []), ...(message ? ["-m", message] : [])]];
     case "resetUncommitted": return [["reset", `--${v.mode}`, "HEAD"]];
+    case "stashApply": return [["stash", "apply", ...(v.index ? ["--index"] : []), a.selector]];
+    case "stashPop": return [["stash", "pop", ...(v.index ? ["--index"] : []), a.selector]];
+    case "stashBranch": return [["stash", "branch", name, a.selector]];
+    case "stashDrop": return [["stash", "drop", a.selector]];
     case "fetch": return [["fetch", "--all"]];
     default: throw new Error("Unknown Git action");
   }
@@ -367,6 +446,10 @@ export function doneText(a, v = {}) {
     case "pull": return `Pulled ${a.upstream}`;
     case "stash": return "Stashed uncommitted changes";
     case "resetUncommitted": return `Reset uncommitted changes (${v.mode})`;
+    case "stashApply": return `Applied ${a.selector}`;
+    case "stashPop": return `Popped ${a.selector}`;
+    case "stashBranch": return `Created branch ${name} from ${a.selector}`;
+    case "stashDrop": return `Dropped ${a.selector}`;
     case "fetch": return "Fetched";
     default: return "Done";
   }
@@ -422,4 +505,14 @@ export function diffRows(text) {
     if (kind === " ") { old++; return { kind, number: next++, text: line.slice(1) || " " }; }
     return { kind: "", text: line };
   });
+}
+
+// Find: the indexes of the loaded commits whose subject, author, email or ref
+// names hold the query, or whose hash starts with it (case-insensitive).
+// The uncommitted row never matches.
+export function findMatches(commits, query) {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const has = (s) => (s ?? "").toLowerCase().includes(q);
+  return commits.flatMap((c, i) => !c.uncommitted && (c.hash.startsWith(q) || has(c.subject) || has(c.author) || has(c.email) || c.refs.some((r) => has(r.name))) ? [i] : []);
 }
