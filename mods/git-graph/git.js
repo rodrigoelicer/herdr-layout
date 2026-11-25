@@ -455,9 +455,24 @@ export function doneText(a, v = {}) {
   }
 }
 
-// Git's own words, without its hints.
+// Why git refused a push, in words: git says it only in the hints gitError drops.
+const REJECTIONS = [
+  [/\(fetch first\)/, "The remote branch has commits this one doesn't. Fetch, then merge or rebase onto it, or push under another name."],
+  [/\(non-fast-forward\)/, "The remote branch has moved on from this one. Merge or rebase onto it first, or push under another name."],
+  [/\(stale info\)/, "The remote branch changed since it was last fetched. Fetch, then try again."],
+  [/\(already exists\)/, "That name already exists on the remote."],
+];
+
+// Git's own words, without its hints. A refused push says why first, then the remote's
+// lines and each refused ref, without the URL lines that only repeat where it went.
 export function gitError(result) {
   const lines = (result.stderr || result.stdout || "").split("\n").map((l) => l.trimEnd()).filter((l) => l && !l.startsWith("hint:"));
+  const refused = lines.filter((l) => /^\s*!\s+\[(remote )?rejected\]/.test(l));
+  if (refused.length) {
+    const why = REJECTIONS.find(([pattern]) => refused.some((l) => pattern.test(l)))?.[1];
+    const said = [...lines.filter((l) => l.startsWith("remote:")), ...refused.map((l) => l.trim().replace(/\s+/g, " "))];
+    return [why, ...said.slice(-5)].filter(Boolean).join("\n");
+  }
   return lines.slice(-6).join("\n") || `git exited with ${result.code}`;
 }
 
