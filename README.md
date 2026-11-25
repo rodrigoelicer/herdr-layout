@@ -15,7 +15,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 | `mods/tabs-graph` | The tab bar, with Git Graph, Calendar and Docker buttons |
 | `mods/files-edit` | The sidebar's file tree and an editor: a file opens in a tab of its own, or Cmd/Ctrl-click opens it beside the terminals |
 | `mods/git-changes` | Source control in the sidebar: staged and unstaged lists, stage, unstage, discard, commit, and a diff tab |
-| `mods/docker` | A Docker panel: containers with their memory use, and start, stop and restart |
+| `mods/docker` | A Docker panel: containers with their memory use, and start, stop and restart, optionally in groups per compose project (set up below) |
 | `mods/calendar` | Meetings from macOS Calendar (Google and Outlook accounts added in Internet Accounts), a status-bar strip, and a reminder 5 minutes before each |
 
 ### Local changes to git-graph
@@ -43,6 +43,20 @@ git branch upstream/git-graph origin/upstream/git-graph
 
 The calendar needs its helper app built once (it asks macOS for calendar access):
 `mods/calendar/helper/build.sh`. Then open Herdr and pick the `main-graph` layout.
+
+The Docker panel can split a compose project into groups, read from `docker-groups.json` in
+this folder, which git ignores. A group marked `core` holds what the others need: it is
+listed first, and starting anything else in that project starts its stopped core
+containers first and waits until they are up. Containers no group lists go under Other.
+
+```json
+{
+  "my-app": [
+    { "name": "Core", "core": true, "services": ["db", "cache"] },
+    { "name": "Shop", "services": ["shop-api", "shop-web"] }
+  ]
+}
+```
 
 ## Updating git-graph
 

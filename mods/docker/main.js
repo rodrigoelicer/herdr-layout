@@ -1,13 +1,25 @@
 // The Docker panel: this computer's containers grouped by compose project, each with
 // its state, published ports and memory, start / stop / restart, a shell, and its logs.
 // Docker is only asked while the panel is on screen.
+//
+// A project can be split further into named groups, read from docker-groups.json in
+// Herdr's home (not tracked by this repo: project and service names are your own):
+//   { "<compose project>": [ { "name": "Core", "core": true, "services": ["db", "cache"] },
+//                            { "name": "Shop", "services": ["shop-api", "shop-web"] } ] }
+// Groups show in that order, core ones first, and a project's unlisted containers go under
+// "Other". A core group holds what the others need: starting anything else in the project
+// starts its stopped core containers first and waits until they are up, as depends_on would.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { exec, layout, run, theme, settings, window } from "herdr";
+import { appHome, exec, layout, readTextFile, run, setShared, shared, theme, settings, window } from "herdr";
 
 const FORMAT = ["{{.ID}}", "{{.Names}}", "{{.State}}", "{{.Status}}", "{{.Ports}}",
   '{{.Label "com.docker.compose.project"}}', '{{.Label "com.docker.compose.service"}}', "{{.Image}}"].join("\t");
 const PS_EVERY = 3000, STATS_EVERY = 10000, LOGS_EVERY = 2000, LOG_LINES = 500;
+// How long a start waits for its project's core containers to be up before giving up.
+const CORE_WAIT = 90000;
+// Folded groups, as "<project>/<group>" keys.
+const FOLDED = "docker.folded";
 // Colors and cursor moves programs write to a terminal mean nothing in a plain list.
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
 const icon = (name) => `mods/docker/${name}.svg`;
@@ -40,11 +52,47 @@ function parseContainers(text) {
   });
 }
 
+// docker-groups.json as { project: [{ name, core, services }] }, or the reason it can't be read.
+function parseGroups(text) {
+  if (text === null) return { groups: {} };
+  try {
+    const groups = {};
+    for (const [project, list] of Object.entries(JSON.parse(text) ?? {})) {
+      if (!Array.isArray(list)) throw new Error(`"${project}" should be a list of groups`);
+      groups[project] = list.map((g, i) => {
+        if (!g?.name || !Array.isArray(g.services)) throw new Error(`group ${i + 1} of "${project}" needs a name and a list of services`);
+        return { name: String(g.name), core: g.core === true, services: g.services.map(String) };
+      });
+    }
+    return { groups };
+  } catch (e) { return { error: `docker-groups.json: ${e?.message ?? e}` }; }
+}
+
+// One project's containers in its configured groups (core first, each in the order its
+// services are listed), then the rest under "Other". Groups with no containers are left out.
+function sections(list, config) {
+  const taken = new Set();
+  const out = [...config].sort((a, b) => b.core - a.core).map((g) => {
+    const members = g.services.flatMap((s) => list.filter((c) => c.service === s && !taken.has(c.id)));
+    for (const c of members) taken.add(c.id);
+    return { ...g, list: members };
+  });
+  const rest = list.filter((c) => !taken.has(c.id)).sort((a, b) => a.service.localeCompare(b.service));
+  out.push({ name: "Other", core: false, services: [], list: rest });
+  return out.filter((s) => s.list.length);
+}
+
 function tone(c, t) {
   if (c.state === "running") return c.health === "unhealthy" ? t.ansi1 : c.health === "starting" ? t.ansi3 : t.ansi2;
   if (c.state === "restarting" || c.state === "paused") return t.ansi3;
   if (c.state === "dead" || (c.exit !== null && !STOPPED.has(c.exit))) return t.ansi1;
   return t.dim;
+}
+
+// The most urgent state among some containers: crashed, then starting, then running.
+function worst(list, t) {
+  const tones = new Set(list.map((c) => tone(c, t)));
+  return [t.ansi1, t.ansi3, t.ansi2].find((x) => tones.has(x)) ?? t.dim;
 }
 
 export default class Docker extends View {
@@ -53,6 +101,7 @@ export default class Docker extends View {
     this.stats = new Map(); this.busy = new Map(); this.reading = {}; this.at = { ps: 0, stats: 0, logs: 0 };
     this.selected = null; this.logLines = []; this.logText = null; this.logsLongest = 0;
     this.logScroll = VirtualListScrollHandle.new();
+    this.configPath = `${appHome()}/docker-groups.json`; this.configText = null; this.groups = {}; this.configError = null; this.listHeight = 0;
     cx.timer.every(1000, (cx) => this.tick(cx));
   }
 
@@ -70,6 +119,7 @@ export default class Docker extends View {
     this.reading.ps = true; this.at.ps = Date.now();
     cx.spawn(async (cx) => {
       try {
+        await this.readConfig();
         const r = await exec("docker", ["ps", "-a", "--format", FORMAT], { timeout: 15000 });
         if (r.code !== 0) {
           this.state = /cannot connect|daemon|docker\.sock/i.test(r.stderr) ? "down" : "error";
@@ -81,6 +131,16 @@ export default class Docker extends View {
       } catch (e) { this.state = "missing"; this.error = String(e?.message ?? e); }
       finally { this.reading.ps = false; cx.notify(); }
     });
+  }
+
+  // A broken file keeps the groups it last had, so a half-typed edit doesn't flatten the list.
+  async readConfig() {
+    const text = await readTextFile(this.configPath).catch(() => null);
+    if (text === this.configText) return;
+    this.configText = text;
+    const parsed = parseGroups(text);
+    this.configError = parsed.error ?? null;
+    if (parsed.groups) this.groups = parsed.groups;
   }
 
   readStats(cx) {
@@ -133,23 +193,67 @@ export default class Docker extends View {
     cx.notify();
   }
 
-  // `docker start|stop|restart` on one or more containers, then the list again.
-  act(list, verb, cx) {
-    const todo = list.filter((c) => !this.busy.has(c.id));
-    if (!todo.length) return;
-    for (const c of todo) this.busy.set(c.id, verb);
+  // `docker start|stop|restart` on one or more containers, then the list again. `core`
+  // starts first, and the rest only once it is up.
+  act(list, verb, cx, core = []) {
+    const first = core.filter((c) => !this.busy.has(c.id)), firstIds = new Set(first.map((c) => c.id));
+    const todo = list.filter((c) => !this.busy.has(c.id) && !firstIds.has(c.id)), all = [...first, ...todo];
+    if (!all.length) return;
+    for (const c of all) this.busy.set(c.id, verb);
     this.note = null;
     cx.spawn(async (cx) => {
       try {
+        if (first.length && !(await this.startCore(first, cx))) return;
+        if (!todo.length) return;
         const r = await exec("docker", [verb, ...todo.map((c) => c.id)], { timeout: 180000 });
         if (r.code !== 0) this.note = (r.stderr || `docker ${verb} failed`).trim();
       } catch (e) { this.note = String(e?.message ?? e); }
       finally {
-        for (const c of todo) this.busy.delete(c.id);
+        for (const c of all) this.busy.delete(c.id);
         this.at.ps = 0; this.at.stats = 0; this.readContainers(cx); cx.notify();
       }
     });
     cx.notify();
+  }
+
+  // Starts core containers and waits until each is running, and healthy where it has a
+  // healthcheck. False (with a note) when one stops or the wait runs out.
+  async startCore(list, cx) {
+    const ids = list.map((c) => c.id), names = (rows) => rows.map((r) => r[0].replace(/^\//, "")).join(", ");
+    const r = await exec("docker", ["start", ...ids], { timeout: 180000 });
+    if (r.code !== 0) { this.note = (r.stderr || "docker start failed").trim(); return false; }
+    this.readContainers(cx);
+    const until = Date.now() + CORE_WAIT;
+    for (;;) {
+      const s = await exec("docker", ["inspect", "--format", "{{.Name}}\t{{.State.Status}}\t{{if .State.Health}}{{.State.Health.Status}}{{end}}", ...ids], { timeout: 15000 });
+      const rows = s.stdout.split("\n").filter(Boolean).map((line) => line.split("\t"));
+      const stopped = rows.filter(([, state]) => state === "exited" || state === "dead");
+      if (stopped.length) { this.note = `${names(stopped)} stopped while starting, so the rest wasn't started.`; return false; }
+      const waiting = rows.filter(([, state, health]) => state !== "running" || (health && health !== "healthy"));
+      if (s.code === 0 && !waiting.length) return true;
+      if (Date.now() > until) { this.note = `${names(waiting)} wasn't up after ${CORE_WAIT / 1000} s, so the rest wasn't started.`; return false; }
+      await cx.sleep(1000);
+    }
+  }
+
+  // The project's stopped core containers that aren't in `list`.
+  coreDown(project, list) {
+    const core = new Set((this.groups[project] ?? []).filter((g) => g.core).flatMap((g) => g.services)), ids = new Set(list.map((c) => c.id));
+    return this.containers.filter((c) => c.project === project && core.has(c.service) && c.state !== "running" && !ids.has(c.id));
+  }
+
+  // What a start button says: plain, or naming the core group it starts first.
+  startLabel(project, label, core) {
+    if (!core.length) return label;
+    return `${label} (${(this.groups[project] ?? []).find((g) => g.core)?.name ?? "core"} first)`;
+  }
+
+  memoryOf(list) { return list.reduce((n, c) => n + (c.state === "running" ? this.stats.get(c.id) ?? 0 : 0), 0); }
+
+  toggle(key) {
+    const folded = new Set(shared(FOLDED) ?? []);
+    if (folded.has(key)) folded.delete(key); else folded.add(key);
+    setShared(FOLDED, [...folded]);
   }
 
   // A new tab with a shell inside the container (bash when it has one).
@@ -168,11 +272,11 @@ export default class Docker extends View {
       .child(svg(icon(glyph)).size(13));
   }
 
-  row(c, t) {
+  row(c, t, indent = 0) {
     const busy = this.busy.get(c.id), running = c.state === "running", mem = running ? this.stats.get(c.id) : null;
     // Health and memory first: on a narrow panel the uptime is what gets cut.
     const detail = running ? [c.health, mem ? size(mem) : null, c.status.replace(/\s*\(.*\)$/, "")].filter(Boolean).join(" · ") : c.status;
-    return h_flex().id(`dk-${c.id}`).h(40).flex_none().pl(10).pr(4).gap(10).items_center().rounded(7).cursor_pointer()
+    return h_flex().id(`dk-${c.id}`).h(40).flex_none().pl(10 + indent).pr(4).gap(10).items_center().rounded(7).cursor_pointer()
       .when(this.selected === c.id, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.select(this.selected === c.id ? null : c.id, cx))
       .child(div().size(8).flex_none().rounded(4).bg(tone(c, t)))
@@ -189,30 +293,73 @@ export default class Docker extends View {
         .child(this.iconButton(`dk-shell-${c.id}`, "terminal", "Open a shell in a new tab", () => this.shell(c), t))
         .child(this.iconButton(`dk-restart-${c.id}`, "restart", "Restart", (cx) => this.act([c], "restart", cx), t))
         .child(this.iconButton(`dk-stop-${c.id}`, "stop", "Stop", (cx) => this.act([c], "stop", cx), t)))
-      .when(!busy && !running, (e) => e.child(this.iconButton(`dk-start-${c.id}`, "play", "Start", (cx) => this.act([c], "start", cx), t)));
+      .when(!busy && !running, (e) => {
+        const core = this.coreDown(c.project, [c]);
+        return e.child(this.iconButton(`dk-start-${c.id}`, "play", this.startLabel(c.project, "Start", core), (cx) => this.act([c], "start", cx, core), t));
+      });
   }
+
+  count(up, list, t) { return div().flex_none().px(6).rounded(8).bg(t.raised).text_size(10.5).child(`${up.length}/${list.length}`); }
 
   groupHeader(name, list, t) {
     const up = list.filter((c) => c.state === "running"), down = list.filter((c) => c.state !== "running"), key = name || "other";
+    const core = name ? this.coreDown(name, []) : [];
     return h_flex().h(30).flex_none().px(8).pt(4).gap(6).items_center().text_size(11.5).text_color(t.muted)
       .child(div().min_w(0).truncate().font_semibold().child(name || "Other containers"))
-      .child(div().flex_none().px(6).rounded(8).bg(t.raised).text_size(10.5).child(`${up.length}/${list.length}`))
+      .child(this.count(up, list, t))
       .child(div().flex_1())
-      .when(down.length > 0, (e) => e.child(this.iconButton(`dk-start-all-${key}`, "play", "Start all", (cx) => this.act(down, "start", cx), t)))
+      .when(down.length > 0, (e) => e.child(this.iconButton(`dk-start-all-${key}`, "play", this.startLabel(name, "Start all", core), (cx) => this.act(down, "start", cx, core), t)))
       .when(up.length > 0, (e) => e
         .child(this.iconButton(`dk-restart-all-${key}`, "restart", "Restart all running", (cx) => this.act(up, "restart", cx), t))
         .child(this.iconButton(`dk-stop-all-${key}`, "stop", "Stop all", (cx) => this.act(up, "stop", cx), t)));
   }
 
+  // One group of a project, folded from its header.
+  sectionHeader(project, s, key, open, t) {
+    const up = s.list.filter((c) => c.state === "running"), down = s.list.filter((c) => c.state !== "running"), memory = this.memoryOf(s.list);
+    const core = s.core ? [] : this.coreDown(project, down);
+    return h_flex().id(`dk-sec-${key}`).h(28).flex_none().pl(8).pr(4).gap(6).items_center().rounded(6).cursor_pointer()
+      .text_size(12).text_color(t.muted).hover((st) => st.bg(t.hover))
+      .on_click(() => this.toggle(key))
+      .child(svg(icon(`chevron-${open ? "down" : "right"}`)).size(12).flex_none().text_color(t.dim))
+      .child(div().size(6).flex_none().rounded(3).bg(worst(s.list, t)))
+      .child(div().id(`dk-sec-name-${key}`).min_w(0).truncate().font_semibold().text_color(t.foreground)
+        .when(s.core, (e) => e.tooltip("Shared by the other groups: starting any of them starts these first"))
+        .child(s.name))
+      .child(this.count(up, s.list, t))
+      .child(div().flex_1())
+      .when(memory > 0, (e) => e.child(div().id(`dk-sec-mem-${key}`).tooltip("Memory this group's running containers use").flex_none().pr(2).text_size(10.5).text_color(t.dim).child(size(memory))))
+      .when(down.length > 0, (e) => e.child(this.iconButton(`dk-start-sec-${key}`, "play", this.startLabel(project, "Start all", core), (cx) => this.act(down, "start", cx, core), t)))
+      .when(up.length > 0, (e) => e
+        .child(this.iconButton(`dk-restart-sec-${key}`, "restart", "Restart all running", (cx) => this.act(up, "restart", cx), t))
+        .child(this.iconButton(`dk-stop-sec-${key}`, "stop", s.core ? "Stop all (the other groups need these)" : "Stop all", (cx) => this.act(up, "stop", cx), t)));
+  }
+
+  // The list's rows, and its height in listHeight (the logs pane sizes the list by it).
   list(t) {
-    const groups = new Map();
-    for (const c of [...this.containers].sort((a, b) => a.service.localeCompare(b.service))) {
+    const projects = new Map(), folded = new Set(shared(FOLDED) ?? []), out = [];
+    for (const c of this.containers) {
       const k = c.project ?? "";
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(c);
+      if (!projects.has(k)) projects.set(k, []);
+      projects.get(k).push(c);
     }
-    const ordered = [...groups.entries()].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b));
-    return ordered.flatMap(([name, list]) => [this.groupHeader(name, list, t), ...list.map((c) => this.row(c, t))]);
+    let height = 12;
+    for (const [name, list] of [...projects.entries()].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b))) {
+      out.push(this.groupHeader(name, list, t)); height += 30;
+      const config = name ? this.groups[name] : null;
+      if (!config) {
+        const rows = [...list].sort((a, b) => a.service.localeCompare(b.service));
+        out.push(...rows.map((c) => this.row(c, t))); height += rows.length * 40;
+        continue;
+      }
+      for (const s of sections(list, config)) {
+        const key = `${name}/${s.name}`, open = !folded.has(key);
+        out.push(this.sectionHeader(name, s, key, open, t)); height += 28;
+        if (open) { out.push(...s.list.map((c) => this.row(c, t, 12))); height += s.list.length * 40; }
+      }
+    }
+    this.listHeight = height;
+    return out;
   }
 
   logs(t) {
@@ -255,8 +402,7 @@ export default class Docker extends View {
     if (Date.now() - this.at.ps > PS_EVERY) this.tick(cx);
     const t = theme(), ready = this.state === "ready" && this.containers.length > 0;
     const running = this.containers.filter((c) => c.state === "running");
-    const memory = running.reduce((n, c) => n + (this.stats.get(c.id) ?? 0), 0);
-    const groups = new Set(this.containers.map((c) => c.project ?? "")).size;
+    const memory = this.memoryOf(running), rows = ready ? this.list(t) : [];
     return v_flex().id("docker").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().child("Docker"))
@@ -264,11 +410,12 @@ export default class Docker extends View {
         .child(div().flex_1())
         .when(memory > 0, (e) => e.child(div().id("dk-memory").tooltip("Memory the running containers use").text_size(11).text_color(t.muted).child(`${size(memory)} in use`))))
       .when(!ready, (e) => e.child(this.empty(t)))
-      .when(ready, (e) => e.child(div().flex_1().min_h(60).when(Boolean(this.selected), (el) => el.max_h(this.containers.length * 40 + groups * 34 + 12)).relative()
+      .when(ready, (e) => e.child(div().flex_1().min_h(60).when(Boolean(this.selected), (el) => el.max_h(this.listHeight)).relative()
           .when(Boolean(this.selected), (el) => el.border_b(1).border_color(t.border))
-          .child(v_flex().id("dk-list").absolute().inset_0().overflow_y_scroll().p(6).children(this.list(t)))
+          .child(v_flex().id("dk-list").absolute().inset_0().overflow_y_scroll().p(6).children(rows))
           .child(Scrollbar.vertical("dk-list").absolute().inset_0()))
         .when(Boolean(this.selected), (el) => el.child(this.logs(t))))
+      .when(Boolean(this.configError), (e) => e.child(div().flex_none().px(12).py(8).border_t(1).border_color(t.border).text_size(11.5).text_color(t.ansi3).child(this.configError)))
       .when(Boolean(this.note), (e) => e.child(div().flex_none().px(12).py(8).border_t(1).border_color(t.border).text_size(11.5).text_color(t.ansi1).child(this.note)));
   }
 }
