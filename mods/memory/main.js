@@ -40,8 +40,15 @@ function describe(command) {
   return /^(node|python[\d.]*|ruby|java|bun|deno|uv)$/.test(exe) && script ? `${exe} ${base(script)}` : exe;
 }
 
-// Where a process belongs: its app (the first .app in its path), macOS, or itself.
+// A Docker VM is labelled as one: OrbStack's helper holds OrbStack's VM (else listed as just
+// "OrbStack"), and a Virtualization-framework VM (Docker Desktop, Colima, Lima) is an XPC
+// service under /System, which would otherwise sum into "macOS".
+const VMS = [[/\/OrbStack\.app\//, "Docker (OrbStack)"], [/com\.apple\.Virtualization\.VirtualMachine/, "Virtual machines (Docker Desktop, Colima)"]];
+
+// Where a process belongs: a VM, its app (the first .app in its path), macOS, or itself.
 function owner(command) {
+  const vm = VMS.find(([re]) => re.test(command));
+  if (vm) return { group: vm[1] };
   const app = /\/([^/]+)\.app\//.exec(command)?.[1];
   if (app) return { group: app };
   if (/^\/(System|usr\/libexec|usr\/sbin|sbin|Library\/Apple)\//.test(command) || /^\(?(kernel_task|launchd)\b/.test(command)) return { group: "macOS" };
