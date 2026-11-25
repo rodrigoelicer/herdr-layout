@@ -1,0 +1,6 @@
+{
+  "name": "reply-contrast",
+  "version": "0.1.0",
+  "description": "Terminal transcript: frames each turn's final answer and dims the text written between tool calls.",
+  "types": "./types/index.d.ts"
+}

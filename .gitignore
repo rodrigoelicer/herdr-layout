@@ -30,6 +30,11 @@
 !/mods/tabs-graph/
 !/mods/ticket/
 
+# Claude Code mods, loaded through CLAUDE_CODE_PLUGIN_DIRS (README).
+!/claude-mods/
+# Written by Claude Code into every mod it loads.
+/claude-mods/*/.claude-plugin/types/
+
 # Written by Herdr into every mod it loads.
 gpui-kit.d.ts
 jsconfig.json
