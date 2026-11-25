@@ -1,0 +1,80 @@
+# herdr-layout
+
+My Herdr setup: a layout, a theme, key bindings and the mods they use.
+The repository is Herdr's home folder (`~/.config/herdr-app`) itself. Its `.gitignore`
+tracks only what is listed there, so the app's own state and its built-in mods stay out.
+
+## What's here
+
+| Path | What it is |
+| --- | --- |
+| `layouts/main-graph.json` | The main layout, with a full-width Git Graph that takes the place of the terminals (Cmd-G or the Git Graph button) |
+| `themes/atom-one-dark-cursor.json` | Atom One Dark, matched to Cursor's colours |
+| `keys.json`, `settings.json` | Key bindings and app settings |
+| `mods/git-graph` | [herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) with local changes (below) |
+| `mods/tabs-graph` | The tab bar, with Git Graph, Calendar and Docker buttons |
+| `mods/files-edit` | The sidebar's file tree and an editor: a file opens in a tab of its own, or Cmd/Ctrl-click opens it beside the terminals |
+| `mods/git-changes` | Source control in the sidebar: staged and unstaged lists, stage, unstage, discard, commit, and a diff tab |
+| `mods/docker` | A Docker panel: containers with their memory use, and start, stop and restart |
+| `mods/calendar` | Meetings from macOS Calendar (Google and Outlook accounts added in Internet Accounts), a status-bar strip, and a reminder 5 minutes before each |
+
+### Local changes to git-graph
+
+- A find bar (Cmd/Ctrl-F) over the loaded history.
+- Branch, remote and tag labels show their full names.
+- Stashes drawn in the graph, each above the commit it was made on, with Apply, Pop, Create branch and Drop.
+- A Branches dropdown to show only some branches, remembered per repository.
+- ↑ and ↓ move the selected commit.
+- An open button on each changed file, which opens it in `files-edit`.
+- "Open Changes" goes to `git-changes` in the sidebar.
+
+## Setting up on a Mac
+
+With Herdr installed and closed:
+
+```sh
+cd ~/.config/herdr-app
+git init -b main
+git remote add origin https://github.com/rodrigoelicer/herdr-layout.git
+git fetch origin
+git checkout -f -B main origin/main   # replaces keys.json and settings.json with these
+git branch upstream/git-graph origin/upstream/git-graph
+```
+
+The calendar needs its helper app built once (it asks macOS for calendar access):
+`mods/calendar/helper/build.sh`. Then open Herdr and pick the `main-graph` layout.
+
+## Updating git-graph
+
+The `upstream/git-graph` branch holds git-graph exactly as released, and `main` holds it
+with the changes above. To take a new release:
+
+```sh
+scripts/update-git-graph.sh v0.3.4
+```
+
+The script puts the release on `upstream/git-graph` and merges it into `main`, so the local
+changes are kept, and it stops on any conflict for you to resolve. The mod's own update
+window asks for the same.
+
+If a release was copied straight over `mods/git-graph` instead, undo that first, then run
+the script:
+
+```sh
+git restore --staged --worktree mods/git-graph && git clean -fd mods/git-graph
+```
+
+Two warnings for this folder:
+
+- Herdr rewrites `layouts/main-graph.json` as you use it (which panel is open, sizes), so it
+  often shows as changed. Commit it when you've changed the layout on purpose.
+- Never run `git clean -x` here: it would delete Herdr's own state, which git ignores.
+
+## Credits and licences
+
+- `mods/git-graph` is [herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) by
+  Rabeeh T A, MIT (`mods/git-graph/LICENSE`), with the changes listed above.
+- `mods/files-edit`, `mods/git-changes`, `mods/tabs-graph` and the layout are modified from
+  Herdr's built-in `files`, `changes` and `tabs` mods and `main` layout, Apache License 2.0
+  (`LICENSES/Apache-2.0.txt`).
+- Most icons are drawn after [Lucide](https://lucide.dev), ISC (`LICENSES/Lucide-ISC.txt`).

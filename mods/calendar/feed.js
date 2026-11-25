@@ -1,0 +1,118 @@
+// The calendars on this Mac, read by the Herdr Calendar helper app (helper/, built by
+// helper/build.sh). The week ahead is shared by every copy of this mod: whichever copy
+// finds the last read stale runs the helper, and the others reload its file when
+// "calendar.feed" changes. The events stay in files; shared values carry only when
+// they were read. A day outside that week and one event's details are read on demand.
+import { exec, readTextFile, home, appHome, shared, setShared, window } from "herdr";
+
+export const DAYS = 7;
+const FRESH = 60_000, BACKGROUND = 180_000, READING = 30_000;
+const app = () => `${appHome()}/mods/calendar/helper/build/HerdrCalendar.app`;
+const file = (name) => `${home()}/Library/Caches/herdr-calendar/${name}.json`;
+
+export const feed = () => shared("calendar.feed") ?? { at: 0, error: null };
+export const reading = () => shared("calendar.reading") ?? null;
+
+// A read is redone after a minute, or three while the window is in the background.
+export function stale(at = feed().at) {
+  return Date.now() - at >= (window()?.active === false ? BACKGROUND : FRESH);
+}
+
+async function load(name) {
+  try {
+    const text = await readTextFile(file(name));
+    return text ? JSON.parse(text) : null;
+  } catch { return null; }
+}
+export const loadFeed = () => load("events");
+
+export class HelperMissing extends Error {}
+
+// Runs the helper once and returns what it wrote. `open -W` can miss a helper that
+// exits before it looks, so the file's own timestamp, not the exit code, says whether
+// this run happened. `matches` rejects a file a later run of the same kind overwrote.
+async function helper(mode, args, name, { visible = false, timeout = 20_000, matches = () => true } = {}) {
+  const started = Date.now();
+  const flags = visible ? ["-W", "-n"] : ["-W", "-g", "-j", "-n"];
+  const r = await exec("open", [...flags, app(), "--args", mode, "--out", file(name), ...args], { timeout });
+  if (/does not exist|unable to find application/i.test(r.stderr)) throw new HelperMissing();
+  const data = await load(name);
+  if (!data || data.generated < started - 2000) throw new Error(r.stderr.trim() || "The calendar helper did not answer.");
+  if (!matches(data)) return null;
+  return data;
+}
+
+// The shared week. mode "authorize" brings up macOS's calendar access prompt and waits
+// for the answer; `refresh` asks the accounts to sync first.
+export async function read(mode = "events", { refresh = false } = {}) {
+  const busy = reading();
+  if (busy && Date.now() - busy.at < (busy.mode === "authorize" ? 150_000 : READING)) return;
+  setShared("calendar.reading", { at: Date.now(), mode });
+  let error = null;
+  try {
+    await helper(mode, ["--days", String(DAYS), ...(refresh ? ["--refresh"] : [])], "events",
+      mode === "authorize" ? { visible: true, timeout: 150_000 } : {});
+  } catch (e) { error = e instanceof HelperMissing ? "helper" : String(e?.message ?? e); }
+  setShared("calendar.feed", { at: Date.now(), error });
+  setShared("calendar.reading", null);
+}
+
+// One day, `offset` days from today; null when a newer request took the file.
+export const readDay = (offset) => helper("events", ["--from", String(offset), "--days", "1"], "day", { matches: (d) => d.from === offset });
+
+// One occurrence in full: notes, organizer, guests.
+export const readEvent = (e) => helper("event", ["--id", e.itemId, "--start", String(e.start)], "event", { matches: (d) => d.request === `${e.itemId}@${e.start}` });
+
+export function openUrl(url) { exec("open", [url]).catch(() => {}); }
+export function copy(text) { return exec("sh", ["-c", 'printf %s "$1" | pbcopy', "copy", text]).catch(() => {}); }
+
+export const PRIVACY = "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars";
+export const ACCOUNTS = "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension";
+
+export const hidden = () => new Set(shared("calendar.hidden") ?? []);
+
+// What the panel and the status bar list: the chosen calendars, without declined or
+// canceled meetings.
+export function visible(data) {
+  const off = hidden();
+  return (data?.events ?? []).filter((e) => !off.has(e.calendar) && !e.canceled && e.response !== "declined");
+}
+
+export function today(data, now) {
+  return (data?.days ?? []).find((d) => d.start <= now && now < d.end) ?? null;
+}
+
+// The events on one day, all-day ones first.
+export function onDay(events, day) {
+  return events.filter((e) => e.start < day.end && (e.end > day.start || e.start >= day.start))
+    .sort((a, b) => (b.allDay - a.allDay) || (a.start - b.start) || (a.end - b.end));
+}
+
+// The meetings on now and the next one today. All-day events are not meetings.
+export function nowAndNext(data, events, now) {
+  const day = today(data, now);
+  const timed = events.filter((e) => !e.allDay);
+  return {
+    current: timed.filter((e) => e.start <= now && now < e.end),
+    next: timed.find((e) => e.start > now && (!day || e.start < day.end)) ?? null,
+  };
+}
+
+export function span(ms) {
+  const m = Math.max(1, Math.round(ms / 60_000));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), rest = m % 60;
+  return rest ? `${h} h ${rest} min` : `${h} h`;
+}
+
+export const colorOf = (data) => {
+  const map = new Map((data?.calendars ?? []).map((c) => [c.id, c]));
+  return (e, fallback) => map.get(e.calendar)?.color || fallback;
+};
+
+const SERVICES = [[/meet\.google\.com/i, "Google Meet"], [/teams\.(microsoft|live)\.com/i, "Microsoft Teams"], [/zoom\.us/i, "Zoom"], [/webex\.com/i, "Webex"]];
+export function service(url) {
+  const hit = SERVICES.find(([re]) => re.test(url));
+  if (hit) return hit[1];
+  return /^https?:\/\/([^/]+)/i.exec(url)?.[1] ?? "Meeting link";
+}

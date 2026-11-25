@@ -1,0 +1,34 @@
+# This folder is Herdr's home: it also holds the app's own state (shared.json, data/,
+# window.json, telemetry, ...) and its built-in mods and layouts, which Herdr replaces
+# on every start. Only what is listed here is tracked; everything else stays out.
+/*
+!/.gitignore
+!/README.md
+!/LICENSES/
+!/scripts/
+!/keys.json
+!/settings.json
+
+!/layouts/
+/layouts/*
+!/layouts/main-graph.json
+
+!/themes/
+/themes/*
+!/themes/atom-one-dark-cursor.json
+
+!/mods/
+/mods/*
+!/mods/calendar/
+!/mods/docker/
+!/mods/files-edit/
+!/mods/git-changes/
+!/mods/git-graph/
+!/mods/tabs-graph/
+
+# Written by Herdr into every mod it loads.
+gpui-kit.d.ts
+jsconfig.json
+# The calendar helper is built on each Mac (helper/build.sh).
+/mods/calendar/helper/build/
+.DS_Store

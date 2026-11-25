@@ -1,0 +1,18 @@
+// Modified from Herdr's built-in `files` mod (Apache License 2.0, see LICENSES/Apache-2.0.txt).
+// Files: the sidebar tree (tree.js) and the editor panes it opens (editor.js). A copy whose
+// props carry a `slot` is an editor pane; any other copy is the tree.
+import { View } from "gpui-kit";
+import { props } from "herdr";
+import { Tree } from "./tree.js";
+import { FileEditor } from "./editor.js";
+
+export default class Files extends View {
+  init(_props, cx) {
+    this.part = props()?.slot ? new FileEditor() : new Tree();
+    this.part.init(cx);
+  }
+
+  render(cx) { return this.part.render(cx); }
+
+  async close(cx) { await this.part.close?.(cx); }
+}
