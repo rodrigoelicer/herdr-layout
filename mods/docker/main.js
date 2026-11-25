@@ -9,15 +9,20 @@
 // Groups show in that order, core ones first, and a project's unlisted containers go under
 // "Other". A core group holds what the others need: starting anything else in the project
 // starts its stopped core containers first and waits until they are up, as depends_on would.
+// Start / stop reuse containers as they were created; Update runs `docker compose up` in a
+// tab, which also creates missing containers and rebuilds and recreates changed ones.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { appHome, exec, layout, readTextFile, run, setShared, shared, theme, settings, window } from "herdr";
 
 const FORMAT = ["{{.ID}}", "{{.Names}}", "{{.State}}", "{{.Status}}", "{{.Ports}}",
-  '{{.Label "com.docker.compose.project"}}', '{{.Label "com.docker.compose.service"}}', "{{.Image}}"].join("\t");
+  '{{.Label "com.docker.compose.project"}}', '{{.Label "com.docker.compose.service"}}', "{{.Image}}",
+  '{{.Label "com.docker.compose.project.working_dir"}}', '{{.Label "com.docker.compose.project.config_files"}}'].join("\t");
 const PS_EVERY = 3000, STATS_EVERY = 10000, LOGS_EVERY = 2000, LOG_LINES = 500;
 // How long a start waits for its project's core containers to be up before giving up.
 const CORE_WAIT = 90000;
+// Runs a command in a tab and keeps its output on screen after it ends.
+const IN_TAB = 'printf "$ %s\\n\\n" "$*"; "$@"; s=$?; echo; if [ $s -eq 0 ]; then echo Done.; else echo "Failed (exit $s)."; fi; printf "Press Enter to close this tab. "; read _';
 // Folded groups, as "<project>/<group>" keys.
 const FOLDED = "docker.folded";
 // Colors and cursor moves programs write to a terminal mean nothing in a plain list.
@@ -44,11 +49,12 @@ function shown(node) {
 
 function parseContainers(text) {
   return text.split("\n").filter(Boolean).map((line) => {
-    const [id, name, state, status = "", ports = "", project, service, image] = line.split("\t");
+    const [id, name, state, status = "", ports = "", project, service, image, dir = "", files = ""] = line.split("\t");
     const health = /\(healthy\)/.test(status) ? "healthy" : /\(unhealthy\)/.test(status) ? "unhealthy" : /health: starting/.test(status) ? "starting" : null;
     const exit = /^Exited \((-?\d+)\)/.exec(status)?.[1];
     const published = [...new Set([...ports.matchAll(/:(\d+)->\d+\/tcp/g)].map((m) => Number(m[1])))];
-    return { id, name, state, status, project: project || null, service: service || name, image, health, exit: exit === undefined ? null : Number(exit), ports: published };
+    return { id, name, state, status, project: project || null, service: service || name, image, health, exit: exit === undefined ? null : Number(exit), ports: published,
+      dir: dir || null, files: files ? files.split(",") : [] };
   });
 }
 
@@ -69,7 +75,8 @@ function parseGroups(text) {
 }
 
 // One project's containers in its configured groups (core first, each in the order its
-// services are listed), then the rest under "Other". Groups with no containers are left out.
+// services are listed), then the rest under "Other". A configured group shows even with no
+// containers yet, so Update can create them; "Other" only when something is in it.
 function sections(list, config) {
   const taken = new Set();
   const out = [...config].sort((a, b) => b.core - a.core).map((g) => {
@@ -78,8 +85,8 @@ function sections(list, config) {
     return { ...g, list: members };
   });
   const rest = list.filter((c) => !taken.has(c.id)).sort((a, b) => a.service.localeCompare(b.service));
-  out.push({ name: "Other", core: false, services: [], list: rest });
-  return out.filter((s) => s.list.length);
+  if (rest.length) out.push({ name: "Other", core: false, services: rest.map((c) => c.service), list: rest });
+  return out;
 }
 
 function tone(c, t) {
@@ -248,6 +255,39 @@ export default class Docker extends View {
     return `${label} (${(this.groups[project] ?? []).find((g) => g.core)?.name ?? "core"} first)`;
   }
 
+  // `docker compose up -d --build -V` in a new tab, as the project's own `up` recipes run it,
+  // for some of its services (every one when `services` is null). Names compose doesn't know
+  // (an orphan container's) are left out.
+  update(project, services, label, cx) {
+    const c = this.containers.find((x) => x.project === project && x.dir);
+    if (!c) { this.note = `No container of ${project} says where its compose file is.`; cx.notify(); return; }
+    const base = ["compose", "-p", project, ...c.files.flatMap((f) => ["-f", f])];
+    this.note = null;
+    cx.spawn(async (cx) => {
+      try {
+        let names = [];
+        if (services) {
+          const r = await exec("docker", [...base, "--profile", "*", "config", "--services"], { cwd: c.dir, timeout: 30000 });
+          if (r.code !== 0) { this.note = (r.stderr || "docker compose config failed").trim(); return; }
+          const known = new Set(r.stdout.split("\n").filter(Boolean));
+          names = [...new Set(services)].filter((s) => known.has(s));
+          if (!names.length) { this.note = `The compose file has none of ${label}'s services.`; return; }
+        }
+        run("tab.new", { name: `${label} update`, folder: c.dir, argv: ["sh", "-c", IN_TAB, "update", "docker", ...base, "up", "-d", "--build", "-V", ...names] });
+      } catch (e) { this.note = String(e?.message ?? e); }
+      finally { cx.notify(); }
+    });
+  }
+
+  // A group's services for Update, with the project's core services that aren't running in
+  // front, so a module comes up with what it needs.
+  updateServices(project, s) {
+    if (s.core) return s.services;
+    const core = (this.groups[project] ?? []).filter((g) => g.core).flatMap((g) => g.services);
+    const up = new Set(this.containers.filter((c) => c.project === project && c.state === "running").map((c) => c.service));
+    return [...core.filter((name) => !up.has(name)), ...s.services];
+  }
+
   memoryOf(list) { return list.reduce((n, c) => n + (c.state === "running" ? this.stats.get(c.id) ?? 0 : 0), 0); }
 
   toggle(key) {
@@ -316,6 +356,7 @@ export default class Docker extends View {
       .child(div().min_w(0).truncate().font_semibold().child(name || "Other containers"))
       .child(this.count(up, list, t))
       .child(div().flex_1())
+      .when(Boolean(name), (e) => e.child(this.iconButton(`dk-update-all-${key}`, "hammer", "Update all: create what's missing, rebuild and recreate what changed (docker compose up --build, in a new tab)", (cx) => this.update(name, null, name, cx), t)))
       .when(down.length > 0, (e) => e.child(this.iconButton(`dk-start-all-${key}`, "play", this.startLabel(name, "Start all", core), (cx) => this.act(down, "start", cx, core), t)))
       .when(up.length > 0, (e) => e
         .child(this.iconButton(`dk-restart-all-${key}`, "restart", "Restart all running", (cx) => this.act(up, "restart", cx), t))
@@ -337,6 +378,7 @@ export default class Docker extends View {
       .child(this.count(up, s.list, t))
       .child(div().flex_1())
       .when(memory > 0, (e) => e.child(div().id(`dk-sec-mem-${key}`).tooltip("Memory this group's running containers use").flex_none().pr(2).text_size(10.5).text_color(t.dim).child(size(memory))))
+      .child(this.iconButton(`dk-update-sec-${key}`, "hammer", `Update: create what's missing, rebuild and recreate what changed (docker compose up --build, in a new tab)${!s.core && this.updateServices(project, s).length > s.services.length ? ", with what's stopped of the core group" : ""}`, (cx) => this.update(project, this.updateServices(project, s), s.name, cx), t))
       .when(down.length > 0, (e) => e.child(this.iconButton(`dk-start-sec-${key}`, "play", this.startLabel(project, "Start all", core), (cx) => this.act(down, "start", cx, core), t)))
       .when(up.length > 0, (e) => e
         .child(this.iconButton(`dk-restart-sec-${key}`, "restart", "Restart all running", (cx) => this.act(up, "restart", cx), t))

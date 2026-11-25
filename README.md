@@ -15,7 +15,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 | `mods/tabs-graph` | The tab bar, with Git Graph, Calendar and Docker buttons |
 | `mods/files-edit` | The sidebar's file tree and an editor: a file opens in a tab of its own, or Cmd/Ctrl-click opens it beside the terminals |
 | `mods/git-changes` | Source control in the sidebar: staged and unstaged lists, stage, unstage, discard, commit, and a diff tab |
-| `mods/docker` | A Docker panel: containers with their memory use, and start, stop and restart, optionally in groups per compose project (set up below) |
+| `mods/docker` | A Docker panel: containers with their memory use, start, stop and restart, and compose up, optionally in groups per compose project (set up below) |
 | `mods/calendar` | Meetings from macOS Calendar (Google and Outlook accounts added in Internet Accounts), one day at a time with each meeting's details, a status-bar strip, an alert on the Calendar button from 30 minutes before, and a reminder 5 minutes before |
 | `mods/memory` | A status-bar chip with macOS memory pressure, the share in use and swap, and a list of what is using memory (apps summed), with Stop for your own processes outside apps |
 | `mods/ticket` | A status-bar chip with the ticket named in the focused terminal's branch, which opens it (set up below) |
@@ -66,6 +66,11 @@ containers first and waits until they are up. Containers no group lists go under
   ]
 }
 ```
+
+Start and stop reuse containers as they were created. The hammer button on a project or a
+group runs `docker compose up -d --build -V` for it in a new tab instead, which creates
+missing containers and rebuilds and recreates the ones whose image, compose file or
+environment files changed.
 
 ## Updating git-graph
 
