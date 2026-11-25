@@ -1,0 +1,5 @@
+{
+  "place": "none",
+  "overlay": { "width": 440, "height": 500 },
+  "palette": [{ "title": "What's using memory", "command": "mod.open", "args": { "name": "memory" }, "words": "ram swap processes memory pressure" }]
+}

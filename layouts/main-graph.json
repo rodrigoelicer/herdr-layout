@@ -214,6 +214,29 @@
               }
             },
             {
+              "id": "status-ticket",
+              "type": "block",
+              "content": {
+                "mod": "ticket"
+              },
+              "size": {
+                "px": 128
+              }
+            },
+            {
+              "id": "status-memory",
+              "type": "block",
+              "content": {
+                "mod": "memory",
+                "props": {
+                  "view": "status"
+                }
+              },
+              "size": {
+                "px": 196
+              }
+            },
+            {
               "id": "status-calendar",
               "type": "block",
               "content": {

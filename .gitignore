@@ -25,7 +25,9 @@
 !/mods/files-edit/
 !/mods/git-changes/
 !/mods/git-graph/
+!/mods/memory/
 !/mods/tabs-graph/
+!/mods/ticket/
 
 # Written by Herdr into every mod it loads.
 gpui-kit.d.ts
