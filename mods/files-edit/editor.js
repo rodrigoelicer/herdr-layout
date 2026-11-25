@@ -2,8 +2,8 @@
 // (Cmd-S or Ctrl-S saves); a remote, very large or mixed-line-ending one stays read-only.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
-import { props, panes, spaces, run, readTextFile, writeTextFile, watchFolder, theme, settings, window } from "herdr";
-import { state, touch, LANG, PREVIEW, baseName, indentOf, lockedBy, paneOfSlot, recordFile, openRequest } from "./common.js";
+import { props, panes, spaces, focused, run, openOverlay, readTextFile, writeTextFile, watchFolder, theme, settings, window } from "herdr";
+import { state, touch, LANG, PREVIEW, baseName, indentOf, lockedBy, paneOfSlot, recordFile, openRequest, hash, loadDrafts, markDrafts, saveDrafts } from "./common.js";
 
 // herdr's editor re-colours the whole file on every keystroke, about 2 ms per 1,000
 // characters of Python: above this a file opens as plain text so typing stays instant,
@@ -31,6 +31,7 @@ export class FileEditor {
     this.code = null;
     state.editors.delete(this.slot);
     touch();
+    await saveDrafts();
   }
 
   // Tells the tree which file this pane shows and whether it has unsaved edits.
@@ -40,39 +41,92 @@ export class FileEditor {
     recordFile(this.slot, this.full, this.root);
   }
 
-  // Keeps the open file's unsaved edits before it closes.
+  // Before this pane closes or shows another file: its unsaved edits become a draft no
+  // editor owns (opening the file again brings them back); a clean pane drops only its own.
   stash() {
     if (!this.code || !this.full) return;
-    if (this.dirty) state.drafts.set(this.full, { text: this.code.value(), base: this.base });
-    else state.drafts.delete(this.full);
-    touch();
+    if (this.dirty) this.keepDraft(null);
+    else this.dropDraft();
+  }
+
+  keepDraft(owner) {
+    if (this.hashed !== this.base) { this.hashed = this.base; this.baseHash = hash(this.base); }
+    state.drafts.set(this.full, { text: this.code.value(), base: this.base, baseHash: this.baseHash, at: Date.now(), owner });
+    markDrafts();
+  }
+
+  dropDraft() {
+    if (this.full && state.drafts.get(this.full)?.owner === this.slot) { state.drafts.delete(this.full); markDrafts(); }
+  }
+
+  // Whether another editor, in a pane that still exists, shows this draft.
+  heldElsewhere(d, full) {
+    if (!d.owner || d.owner === this.slot || state.editors.get(d.owner)?.file !== full) return false;
+    const pane = paneOfSlot(d.owner);
+    return !pane || panes().some(p => p.pane === pane);
+  }
+
+  // The file's draft, made this pane's, unless another open editor is showing it.
+  claimDraft(full) {
+    const d = state.drafts.get(full);
+    if (!d || this.heldElsewhere(d, full)) return null;
+    d.owner = this.slot;
+    markDrafts();
+    return d;
+  }
+
+  // Once a second: edits since the last go to the drafts (and so to disk). A clean pane takes
+  // up a draft of its file that no open editor shows, e.g. another pane on it just closed.
+  snapshot() {
+    if (!this.code || !this.full || this.locked || this.saving) return;
+    if (this.edited) {
+      this.edited = false;
+      if (this.dirty) this.keepDraft(this.slot); else this.dropDraft();
+      return;
+    }
+    if (this.dirty) return;
+    const d = state.drafts.get(this.full);
+    if (!d || d.owner === this.slot || this.heldElsewhere(d, this.full)) return;
+    this.claimDraft(this.full);
+    this.conflict = d.base === undefined && d.baseHash !== hash(this.base);
+    if (d.base !== undefined) this.base = d.base;
+    this.code.set_value(d.text);
+    this.edited = false;
+    this.dirty = this.toDisk(d.text) !== this.base;
+    if (!this.dirty) this.dropDraft();
+    this.publish();
   }
 
   show(full, root, on, cx) {
     this.stash();
     this.code?.release();
-    Object.assign(this, { code: null, full, root, on, fileError: null, dirty: false, locked: null, conflict: false, note: null });
+    const gen = this.gen = (this.gen ?? 0) + 1;
+    Object.assign(this, { code: null, full, root, on, fileError: null, dirty: false, locked: null, conflict: false, note: null, edited: false });
     this.publish();
     try { localStorage.setItem("open", JSON.stringify({ file: full, root, on, n: this.n })); } catch { /* not remembered */ }
     this.watch(cx);
     if (!full) return;
     cx.spawn(async cx => {
       try {
+        await loadDrafts();
         const text = await readTextFile(full, { on });
-        if (this.full !== full) return;
+        if (this.gen !== gen) return;
         if (text === null) { this.fileError = "This file is no longer available"; return; }
         if (text.includes("\0")) { this.fileError = "Binary file · no text preview"; return; }
         const name = baseName(full), ext = name.includes(".") ? name.split(".").pop() : "txt";
-        const locked = lockedBy(text, on), draft = locked ? null : state.drafts.get(full);
-        state.drafts.delete(full);
-        // base: the file as last read or saved, what a save expects to still find on disk.
+        // A read-only file leaves its draft where it is.
+        const locked = lockedBy(text, on), draft = locked ? null : this.claimDraft(full);
+        // base: the file as last read or saved, what a save expects to still find on disk. A
+        // draft read back from disk knows only its base's hash: a file changed since is a conflict.
         this.locked = locked; this.base = draft?.base ?? text; this.crlf = text.includes("\r\n");
+        this.conflict = Boolean(draft && draft.base === undefined && draft.baseHash !== hash(text));
         this.ext = ext; this.indent = indentOf(text, ext);
         this.large = text.length > PLAIN_ABOVE; this.colored = !this.large || state.colored.has(full);
         this.code = this.makeCode(draft?.text ?? (text.length > PREVIEW ? text.slice(0, PREVIEW) + "\n… (file truncated)" : text));
         this.dirty = Boolean(draft) && this.toDisk(draft.text) !== this.base;
+        if (draft && !this.dirty) { this.conflict = false; this.dropDraft(); }
         this.publish();
-      } catch { if (this.full === full) this.fileError = "Cannot preview this file (binary, too large, or unreadable)"; }
+      } catch { if (this.gen === gen) this.fileError = "Cannot preview this file (binary, too large, or unreadable)"; }
       finally { cx.notify(); }
     });
   }
@@ -83,6 +137,7 @@ export class FileEditor {
     const code = EditorState.new({ language: this.colored ? LANG[this.ext] ?? this.ext : "text", readonly: locked, ...this.indent, value,
       syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
     if (!locked) code.on("change", (_e, cx) => {
+      if (this.code === code) this.edited = true;
       const dirty = this.toDisk(code.value()) !== this.base;
       if (this.code === code && dirty !== this.dirty) { this.dirty = dirty; this.publish(); cx.notify(); }
     });
@@ -122,6 +177,8 @@ export class FileEditor {
 
   // Checks the disk again when the window comes back, and now and then in case a watch was missed.
   poll(cx) {
+    this.snapshot();
+    saveDrafts();
     const active = window()?.active !== false, refocused = active && this.windowActive === false;
     this.windowActive = active;
     const now = Date.now();
@@ -156,7 +213,11 @@ export class FileEditor {
     cx.spawn(async cx => {
       try {
         await writeTextFile(full, text, expected);
-        if (this.code === code) { this.base = text; this.conflict = false; this.dirty = this.toDisk(code.value()) !== text; this.publish(); }
+        if (this.code === code) {
+          this.base = text; this.conflict = false; this.dirty = this.toDisk(code.value()) !== text;
+          if (!this.dirty) this.dropDraft();
+          this.publish();
+        }
       } catch (e) {
         if (this.code !== code) return;
         const disk = await readTextFile(full).catch(() => undefined);
@@ -182,6 +243,21 @@ export class FileEditor {
     if (!this.full) return;
     this.dirty = false; this.conflict = false;
     this.show(this.full, this.root, this.on, cx);
+  }
+
+  // Cmd-W / Cmd-Shift-W while a files-edit copy has the keyboard (keys.json's mod:files-edit)
+  // reach every shown copy: the one whose pane is focused closes it, asking first when it
+  // has unsaved edits (they stay as a draft either way).
+  command(name) {
+    if (name !== "close" && name !== "close-pane") return;
+    const pane = paneOfSlot(this.slot), me = pane && panes().find(p => p.pane === pane);
+    if (!me || focused()?.pane !== pane) return;
+    const command = name === "close" ? { name: "tab.close", args: { id: me.tab } } : { name: "pane.close", args: { pane } };
+    if (!this.dirty) { run(command.name, command.args); return; }
+    openOverlay({ mod: "confirm", kind: "dialog", width: 420, height: 190, props: {
+      title: `Close ${baseName(this.full)}?`,
+      detail: "It has unsaved changes. They are kept as a draft: opening the file again brings them back.",
+      command } });
   }
 
   // The pane's header shows the file's name, and so does a tab that holds only this pane.

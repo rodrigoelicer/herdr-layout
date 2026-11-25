@@ -75,5 +75,9 @@
   },
   "layout:main-graph": {
     "cmd-g": "tabs-graph.graph"
+  },
+  "mod:files-edit": {
+    "cmd-w": "files-edit.close",
+    "cmd-shift-w": "files-edit.close-pane"
   }
 }

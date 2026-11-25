@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, panes, focused, exec, watchFolder, theme, window, run, layout } from "herdr";
-import { state, baseName, slots, slotOfPane, recordSlot, requestOpen, takeAsk } from "./common.js";
+import { state, baseName, slots, slotOfPane, recordSlot, requestOpen, takeAsk, loadDrafts, saveDrafts } from "./common.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -112,16 +112,27 @@ export class Tree {
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {};
     // The terminal last focused in each tab: where the tree stays while that tab's editor has the keyboard.
     this.lastTerminal = new Map();
+    loadDrafts();
     this.refresh(cx);
     cx.timer.every(500, cx => this.tick(cx));
   }
 
   tick(cx) {
+    saveDrafts();
     this.openAsked();
     this.resolvePending();
     // An editor's unsaved dot or open file changed: the tree marks both.
     if (this.seen !== state.version) { this.seen = state.version; cx.notify(); }
     if (!folded()) this.refreshIfDue(cx);
+  }
+
+  // Cmd-W / Cmd-Shift-W while the tree has the keyboard (keys.json's mod:files-edit) do what
+  // they do anywhere else, unless an editor pane is focused: that pane answers for itself.
+  command(name) {
+    if (name !== "close" && name !== "close-pane") return;
+    const pane = focused()?.pane;
+    if (pane && slotOfPane(pane)) return;
+    run(name === "close" ? "tab.close" : "pane.close", {});
   }
 
   // A mod pane (an editor) has no folder: while one is focused the tree stays on the
