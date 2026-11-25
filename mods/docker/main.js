@@ -8,9 +8,12 @@
 //                            { "name": "Shop", "services": ["shop-api", "shop-web"] } ] }
 // Groups show in that order, core ones first, and a project's unlisted containers go under
 // "Other". A core group holds what the others need: starting anything else in the project
-// starts its stopped core containers first and waits until they are up, as depends_on would.
-// Start / stop reuse containers as they were created; Update runs `docker compose up` in a
-// tab, which also creates missing containers and rebuilds and recreates changed ones.
+// brings its core containers up first (healthy, where they have a healthcheck).
+// A compose container starts through `docker compose up --no-build --no-recreate`, never a
+// bare `docker start`, so its depends_on order and conditions hold (an API starts only once
+// its database is healthy) and containers are reused as they were created. Update runs
+// `docker compose up --build` in a tab, which also creates missing containers and rebuilds
+// and recreates changed ones.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
 import { appHome, exec, layout, readTextFile, run, setShared, shared, theme, settings, window } from "herdr";
@@ -57,6 +60,20 @@ function parseContainers(text) {
       dir: dir || null, files: files ? files.split(",") : [] };
   });
 }
+
+// `docker compose` for the project that created a container, from its labels; null when
+// compose didn't create it.
+const composeOf = (c) => c.project && c.dir && c.files.length ? ["compose", "-p", c.project, ...c.files.flatMap((f) => ["-f", f])] : null;
+
+// The services a compose file defines, every profile's included.
+async function composeServices(base, dir) {
+  const r = await exec("docker", [...base, "--profile", "*", "config", "--services"], { cwd: dir, timeout: 30000 });
+  if (r.code !== 0) throw new Error((r.stderr || "docker compose config failed").trim());
+  return new Set(r.stdout.split("\n").filter(Boolean));
+}
+
+// The end of a compose error: its progress lines come first, the reason last.
+const lastLines = (text, n = 3) => (text ?? "").replace(ANSI, "").split("\n").map((l) => l.trim()).filter(Boolean).slice(-n).join("\n");
 
 // docker-groups.json as { project: [{ name, core, services }] }, or the reason it can't be read.
 function parseGroups(text) {
@@ -200,76 +217,94 @@ export default class Docker extends View {
     cx.notify();
   }
 
-  // `docker start|stop|restart` on one or more containers, then the list again. `core`
-  // starts first, and the rest only once it is up.
+  // Starts, stops or restarts one or more containers, then reads the list again. `core`
+  // comes up first, and the rest only once it is. Core containers another click is already
+  // starting are waited on too, so a second start can't run ahead of the first one's core.
   act(list, verb, cx, core = []) {
-    const first = core.filter((c) => !this.busy.has(c.id)), firstIds = new Set(first.map((c) => c.id));
-    const todo = list.filter((c) => !this.busy.has(c.id) && !firstIds.has(c.id)), all = [...first, ...todo];
-    if (!all.length) return;
-    for (const c of all) this.busy.set(c.id, verb);
+    const coreIds = new Set(core.map((c) => c.id));
+    const todo = list.filter((c) => !this.busy.has(c.id) && !coreIds.has(c.id));
+    if (!todo.length && core.every((c) => this.busy.has(c.id))) return;
+    const mine = [...core, ...todo].filter((c) => !this.busy.has(c.id));
+    for (const c of mine) this.busy.set(c.id, verb);
     this.note = null;
     cx.spawn(async (cx) => {
       try {
-        if (first.length && !(await this.startCore(first, cx))) return;
+        if (core.length && !(await this.start(core, true))) {
+          this.note = `${this.coreName(core[0].project)} isn't up, so the rest wasn't started. ${this.note}`;
+          return;
+        }
         if (!todo.length) return;
+        if (verb === "start") { await this.start(todo, false); return; }
         const r = await exec("docker", [verb, ...todo.map((c) => c.id)], { timeout: 180000 });
         if (r.code !== 0) this.note = (r.stderr || `docker ${verb} failed`).trim();
       } catch (e) { this.note = String(e?.message ?? e); }
       finally {
-        for (const c of all) this.busy.delete(c.id);
+        for (const c of mine) this.busy.delete(c.id);
         this.at.ps = 0; this.at.stats = 0; this.readContainers(cx); cx.notify();
       }
     });
     cx.notify();
   }
 
-  // Starts core containers and waits until each is running, and healthy where it has a
-  // healthcheck. False (with a note) when one stops or the wait runs out.
-  async startCore(list, cx) {
-    const ids = list.map((c) => c.id), names = (rows) => rows.map((r) => r[0].replace(/^\//, "")).join(", ");
-    const r = await exec("docker", ["start", ...ids], { timeout: 180000 });
-    if (r.code !== 0) { this.note = (r.stderr || "docker start failed").trim(); return false; }
-    this.readContainers(cx);
-    const until = Date.now() + CORE_WAIT;
-    for (;;) {
-      const s = await exec("docker", ["inspect", "--format", "{{.Name}}\t{{.State.Status}}\t{{if .State.Health}}{{.State.Health.Status}}{{end}}", ...ids], { timeout: 15000 });
-      const rows = s.stdout.split("\n").filter(Boolean).map((line) => line.split("\t"));
-      const stopped = rows.filter(([, state]) => state === "exited" || state === "dead");
-      if (stopped.length) { this.note = `${names(stopped)} stopped while starting, so the rest wasn't started.`; return false; }
-      const waiting = rows.filter(([, state, health]) => state !== "running" || (health && health !== "healthy"));
-      if (s.code === 0 && !waiting.length) return true;
-      if (Date.now() > until) { this.note = `${names(waiting)} wasn't up after ${CORE_WAIT / 1000} s, so the rest wasn't started.`; return false; }
-      await cx.sleep(1000);
+  // Starts containers through their compose project, so each dependency is up (healthy,
+  // where depends_on asks for it) before what needs it; with `wait`, until every one is
+  // running and healthy. A container compose doesn't know (no compose labels, or a service
+  // the compose file no longer has) gets a plain `docker start`. False, with a note, on failure.
+  async start(list, wait) {
+    const projects = new Map(), plain = [];
+    for (const c of list) {
+      const base = composeOf(c);
+      if (!base) { plain.push(c); continue; }
+      const key = JSON.stringify([base, c.dir]);
+      if (!projects.has(key)) projects.set(key, { base, dir: c.dir, list: [] });
+      projects.get(key).list.push(c);
     }
+    for (const p of projects.values()) {
+      const known = await composeServices(p.base, p.dir);
+      plain.push(...p.list.filter((c) => !known.has(c.service)));
+      const services = [...new Set(p.list.filter((c) => known.has(c.service)).map((c) => c.service))];
+      if (!services.length) continue;
+      const waitArgs = wait ? ["--wait", "--wait-timeout", String(CORE_WAIT / 1000)] : [];
+      const r = await exec("docker", [...p.base, "up", "-d", "--no-build", "--no-recreate", ...waitArgs, ...services], { cwd: p.dir, timeout: CORE_WAIT + 90000 });
+      if (r.code !== 0) { this.note = lastLines(r.stderr) || "docker compose up failed."; return false; }
+    }
+    if (plain.length) {
+      const r = await exec("docker", ["start", ...plain.map((c) => c.id)], { timeout: 180000 });
+      if (r.code !== 0) { this.note = (r.stderr || "docker start failed").trim(); return false; }
+    }
+    return true;
   }
 
-  // The project's stopped core containers that aren't in `list`.
+  coreName(project) { return (this.groups[project] ?? []).find((g) => g.core)?.name ?? "core"; }
+
+  // The project's core containers that aren't up yet (stopped, or running with their health
+  // check still starting). None when `list` holds a core container itself: compose's
+  // depends_on brings up what a core service needs, and nothing more.
   coreDown(project, list) {
-    const core = new Set((this.groups[project] ?? []).filter((g) => g.core).flatMap((g) => g.services)), ids = new Set(list.map((c) => c.id));
-    return this.containers.filter((c) => c.project === project && core.has(c.service) && c.state !== "running" && !ids.has(c.id));
+    const core = new Set((this.groups[project] ?? []).filter((g) => g.core).flatMap((g) => g.services));
+    if (list.some((c) => core.has(c.service))) return [];
+    return this.containers.filter((c) => c.project === project && core.has(c.service) && (c.state !== "running" || c.health === "starting"));
   }
 
   // What a start button says: plain, or naming the core group it starts first.
   startLabel(project, label, core) {
     if (!core.length) return label;
-    return `${label} (${(this.groups[project] ?? []).find((g) => g.core)?.name ?? "core"} first)`;
+    return `${label} (${this.coreName(project)} first)`;
   }
 
   // `docker compose up -d --build -V` in a new tab, as the project's own `up` recipes run it,
   // for some of its services (every one when `services` is null). Names compose doesn't know
   // (an orphan container's) are left out.
   update(project, services, label, cx) {
-    const c = this.containers.find((x) => x.project === project && x.dir);
+    const c = this.containers.find((x) => x.project === project && composeOf(x));
     if (!c) { this.note = `No container of ${project} says where its compose file is.`; cx.notify(); return; }
-    const base = ["compose", "-p", project, ...c.files.flatMap((f) => ["-f", f])];
+    const base = composeOf(c);
     this.note = null;
     cx.spawn(async (cx) => {
       try {
         let names = [];
         if (services) {
-          const r = await exec("docker", [...base, "--profile", "*", "config", "--services"], { cwd: c.dir, timeout: 30000 });
-          if (r.code !== 0) { this.note = (r.stderr || "docker compose config failed").trim(); return; }
-          const known = new Set(r.stdout.split("\n").filter(Boolean));
+          const known = await composeServices(base, c.dir);
           names = [...new Set(services)].filter((s) => known.has(s));
           if (!names.length) { this.note = `The compose file has none of ${label}'s services.`; return; }
         }
