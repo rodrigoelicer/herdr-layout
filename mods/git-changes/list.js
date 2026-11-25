@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { spaces, panes, focused, shared, exec, watchFolder, theme, window, layout, run, openOverlay, nextCommand } from "herdr";
-import { READ, LITERAL, icon, requestDiff, diffTitle } from "./common.js";
+import { READ, LITERAL, icon, requestDiff, diffRequest, diffTitle } from "./common.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -52,7 +52,9 @@ async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, 
 
 // A mod pane has no folder. One beside terminals reads its tab's terminal; a file tab (the
 // files-edit mod records each editor's pane and the folder its file was opened from in
-// shared "files-edit.slots") reads that folder; any other (a diff tab) reads the folder last shown.
+// shared "files-edit.slots") reads that folder; any other (a diff tab) reads the repo of the
+// space's last diff, else the folder last shown in this same space, else the space's folder.
+// Never a folder from another space: Stage all, Commit and Discard all act on what this returns.
 function location(last) {
   const space = spaces().find((s) => s.active), f = focused(), all = panes();
   let pane = f?.pane ? all.find(p => p.pane === f.pane) : null;
@@ -62,15 +64,23 @@ function location(last) {
     if (!terminal) {
       const editor = Object.values(shared("files-edit.slots") ?? {}).find(e => e?.pane === pane.pane);
       const folder = editor?.root || editor?.file?.replace(/[\\/][^\\/]*$/, "");
-      if (folder) return { cwd: folder, on };
-      if (last) return last;
+      if (folder) return { cwd: folder, on, space: space?.id };
+      const diff = space ? diffRequest(space.id) : null;
+      if (diff?.root) return { cwd: diff.root, on: diff.on ?? null, space: space.id };
+      if (last && last.space === space?.id) return last;
     }
     pane = terminal ?? null;
   }
-  return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
+  return { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// Files named in a confirm dialog, one per line ("deleted" marks an untracked file), the
+// rest counted; the dialog's height is fixed when it opens, so it grows with the list.
+const LISTED = 12;
+const listed = (files) => [...files.slice(0, LISTED).map((f) => `  ${f.path}${f.fresh ? "  (deleted)" : ""}`),
+  ...(files.length > LISTED ? [`  and ${files.length - LISTED} more`] : [])].join("\n");
+const dialogHeight = (n) => Math.min(190 + 19 * (Math.min(n, LISTED) + (n > LISTED ? 1 : 0)), 460);
 // One git call per 200 paths keeps "Stage all" on a big tree under the argument limit.
 const chunks = (list, size = 200) => Array.from({ length: Math.ceil(list.length / size) }, (_x, i) => list.slice(i * size, (i + 1) * size));
 
@@ -151,12 +161,13 @@ export class ChangesList {
     this.input.on("submit", (_e, cx) => this.commit(cx));
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
-    // "git-changes.discard" answers the confirm dialog; "git-changes.reveal" (Git Graph's
+    // "git-changes.discard" and "git-changes.stage-all" answer the confirm dialogs; "git-changes.reveal" (Git Graph's
     // Open Changes) unfolds the section.
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "discard") this.discardConfirmed(cx);
+        else if (command === "stage-all") this.stageAllConfirmed(cx);
         else if (command === "reveal" && folded()) fold();
         cx.notify();
       }
@@ -213,7 +224,7 @@ export class ChangesList {
       this.context?.watch?.pending?.cancel();
       this.context = { key: next, on, dirtyAt: 0 }; this.root = null; this.files = []; this.open = null;
       this.message = ""; this.input.set_value(""); this.error = null; this.note = null; this.limited = false;
-      this.loading = false; this.pendingDiscard = null;
+      this.loading = false; this.pendingDiscard = null; this.pendingStage = null; this.branch = null;
       try { localStorage.setItem("here", JSON.stringify(this.here)); } catch { /* a restart starts from the space's folder */ }
     }
     // A load left behind in another folder (a slow git, a read that never ends) must not hold this one.
@@ -257,6 +268,9 @@ export class ChangesList {
         const entries = status.stdout.split("\0").filter(Boolean), shown = entries.slice(0, 1000);
         const { staged, changes } = sections(shown);
         const hasHead = (await git(["rev-parse", "--verify", "-q", "HEAD"])).code === 0;
+        // The branch, or the commit a detached HEAD is on.
+        let branch = (await git(["branch", "--show-current"])).stdout.trim();
+        if (!branch && hasHead) branch = `detached at ${(await git(["rev-parse", "--short", "HEAD"])).stdout.trim()}`;
         // Staged: HEAD (or nothing yet) to the index. Unstaged: the index to the working tree.
         const stagedStats = numstat(staged.length ? await git(["diff", "--cached", "--numstat", "-z", "--no-renames"]) : null);
         const changeStats = numstat(changes.some((f) => !f.fresh) ? await git(["diff", "--numstat", "-z", "--no-renames"]) : null);
@@ -265,7 +279,7 @@ export class ChangesList {
           ...changes.map((f) => ({ ...f, section: "changes", key: `changes:${f.path}`, add: 0, del: 0, ...changeStats[f.path] })),
         ];
         if (!this.current(context)) return;
-        this.root = root; this.on = on; this.hasHead = hasHead; this.files = files; this.limited = entries.length > 1000; this.error = null;
+        this.root = root; this.on = on; this.hasHead = hasHead; this.branch = branch || null; this.files = files; this.limited = entries.length > 1000; this.error = null;
         this.follow();
       } catch (e) { if (this.current(context)) this.error = String(e); }
       finally {
@@ -332,14 +346,38 @@ export class ChangesList {
 
   // `git add` stages a deletion too, and marks a conflict resolved.
   stage(files, cx) { this.act(chunks(files.map((f) => f.path)).map((paths) => ["add", "--", ...paths]), "Stage failed", cx); }
-  stageAll(cx) { this.act([["add", "-A"]], "Stage failed", cx); }
+  // With a conflict among the changes it asks first: staging marks a conflicted file
+  // resolved, conflict markers and all.
+  stageAll(cx) {
+    const conflicts = this.files.filter((f) => f.conflict);
+    if (!conflicts.length) { this.act([["add", "-A"]], "Stage failed", cx); return; }
+    if (this.busy) return;
+    this.pendingStage = { context: this.context };
+    const title = conflicts.length === 1 ? "Stage a conflicted file?" : `Stage ${plural(conflicts.length, "conflicted file")}?`;
+    const detail = `${this.where()}Staging all changes marks ${conflicts.length === 1 ? "this file" : "these files"} resolved, conflict markers and all:\n${listed(conflicts)}`;
+    openOverlay({ mod: "confirm", kind: "dialog", width: 440, height: dialogHeight(conflicts.length), props: { title, detail, command: { name: "git-changes.stage-all" } } });
+  }
+
+  stageAllConfirmed(cx) {
+    const pending = this.pendingStage;
+    this.pendingStage = null;
+    if (pending && this.current(pending.context)) this.act([["add", "-A"]], "Stage failed", cx);
+  }
 
   // Before the first commit there's no HEAD to reset to: the index entry is removed instead.
   unstage(files, cx) {
     const paths = chunks(files.map((f) => f.path));
     this.act(paths.map((p) => this.hasHead ? ["restore", "--staged", "--", ...p] : ["rm", "--cached", "-q", "--", ...p]), "Unstage failed", cx);
   }
-  unstageAll(cx) { this.act([this.hasHead ? ["reset", "-q"] : ["rm", "-r", "--cached", "-q", "--", "."]], "Unstage failed", cx); }
+  // The Staged list's files, by path. Never a bare `git reset`: it also ends a merge,
+  // cherry-pick or revert in progress, and a conflicted file would lose its conflict.
+  unstageAll(cx) { this.unstage(this.files.filter((f) => f.section === "staged"), cx); }
+
+  // "In <repo> (<branch>): ", so a dialog says which repository it acts on.
+  where() {
+    const repo = this.root?.split(/[\\/]/).pop();
+    return repo ? `In ${repo}${this.branch ? ` (${this.branch})` : ""}: ` : "";
+  }
 
   // Discard asks first, in Herdr's confirm dialog: a tracked file goes back to its
   // staged (or committed) version, an untracked one is deleted. Staged changes stay.
@@ -349,10 +387,10 @@ export class ChangesList {
     this.pendingDiscard = { context: this.context, files: list };
     const fresh = list.filter((f) => f.fresh).length, one = list.length === 1 ? list[0] : null;
     const title = one ? (one.fresh ? "Delete this file?" : "Discard changes?") : "Discard all changes?";
-    const detail = one
+    const detail = this.where() + (one
       ? `${one.fresh ? `${one.path} is untracked, so discarding it deletes it.` : `The unstaged changes to ${one.path} will be lost.`} This can't be undone.`
-      : `The unstaged changes to ${plural(list.length - fresh, "file")} will be lost${fresh ? `, and ${plural(fresh, "untracked file")} will be deleted` : ""}. Staged changes stay. This can't be undone.`;
-    openOverlay({ mod: "confirm", kind: "dialog", width: 420, height: 190, props: { title, detail, command: { name: "git-changes.discard" } } });
+      : `The unstaged changes to ${plural(list.length - fresh, "file")} will be lost${fresh ? `, and ${plural(fresh, "untracked file")} will be deleted` : ""}. Staged changes stay. This can't be undone.\n${listed(list)}`);
+    openOverlay({ mod: "confirm", kind: "dialog", width: 440, height: one ? 190 : dialogHeight(list.length), props: { title, detail, command: { name: "git-changes.discard" } } });
   }
 
   discardConfirmed(cx) {
@@ -423,7 +461,8 @@ export class ChangesList {
       .on_click(() => fold())
       .child(svg(`mods/git-changes/chevron-${closed ? "right" : "down"}.svg`).size(12).flex_none())
       .child(div().flex_none().text_size(11.5).font_medium().child("Git Changes"))
-      .child(div().flex_1())
+      .child(div().id("changes-repo").flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
+        .when(Boolean(this.root), (e) => e.tooltip(this.root).child(`${this.root.split(/[\\/]/).pop()}${this.branch ? ` · ${this.branch}` : ""}`)))
       .when(paths > 0, (e) => e.child(div().text_size(11).text_color(t.dim).child(plural(paths, "file"))))
       .when(add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)))
       .when(del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)));
