@@ -48,7 +48,8 @@ export class Dialog {
 
   danger() {
     const choice = this.spec.choice;
-    return Boolean(this.spec.danger || choice?.options.find((o) => o.value === this.values[choice.id])?.danger);
+    return Boolean(this.spec.danger || choice?.options.find((o) => o.value === this.values[choice.id])?.danger
+      || (this.spec.checks ?? []).some((c) => c.danger && this.values[c.id]));
   }
 
   render() {
@@ -84,12 +85,12 @@ export class Dialog {
             .when(Boolean(o.detail), (e) => e.child(div().text_size(11.5).text_color(o.danger ? t.ansi1 : t.dim).child(o.detail)));
         })))
       .children((s.checks ?? []).map((c) => {
-        const on = Boolean(this.values[c.id]);
+        const on = Boolean(this.values[c.id]), tick = c.danger ? t.ansi1 : t.accent;
         return h_flex().id(`gd-check-${c.id}`).pt(12).gap(9).items_center().cursor_pointer()
           .on_click((_e, cx) => { this.values[c.id] = !on; cx.notify(); })
-          .child(div().size(15).flex_none().rounded(4).border_1().border_color(on ? t.accent : t.input).when(on, (e) => e.bg(t.accent)).flex().items_center().justify_center()
+          .child(div().size(15).flex_none().rounded(4).border_1().border_color(on ? tick : t.input).when(on, (e) => e.bg(tick)).flex().items_center().justify_center()
             .when(on, (e) => e.child(svg(icon("check")).size(11).text_color(t.accent_foreground))))
-          .child(div().text_color(t.foreground).child(c.label));
+          .child(div().text_color(on && c.danger ? t.ansi1 : t.foreground).child(c.label));
       })))
       .when(Boolean(this.error), (el) => el.child(div().id("gd-error").flex_none().max_h(140).overflow_y_scrollbar()
         .pt(12).text_size(12).text_color(t.ansi1).child(this.error)))

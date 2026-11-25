@@ -319,8 +319,11 @@ export function dialogFor(action, ctx) {
         { value: "soft", label: "Soft", detail: "Keep every change, staged" },
         { value: "mixed", label: "Mixed", detail: "Keep every change, unstaged" },
         { value: "hard", label: "Hard", detail: "Discard every change", danger: true }] } };
-    case "push": return { title: "Push branch", detail: `Push ${a.name}.`, choice: remoteChoice(ctx),
-      checks: [{ id: "upstream", label: "Set as upstream", value: true }], confirm: "Push" };
+    // A force push leases on the remote-tracking ref and must include it in the branch's reflog,
+    // so it's refused when the remote has commits nobody here has seen.
+    case "push": return { title: "Push branch", detail: `Push ${a.name}. A force push replaces the remote branch, unless it has commits this branch never had.`,
+      choice: remoteChoice(ctx), checks: [{ id: "upstream", label: "Set as upstream", value: true },
+        { id: "force", label: "Force push", value: false, danger: true }], confirm: "Push" };
     case "pushTag": return { title: "Push tag", detail: `Push the tag ${a.name}.`, choice: remoteChoice(ctx), confirm: "Push" };
     case "commit": return { title: "Commit", detail: ctx.current ? `Commit to ${ctx.current}.` : "You're on a detached HEAD: the commit belongs to no branch until you create one.",
       inputs: [{ id: "message", label: "Message", value: "", text: true }],
@@ -406,7 +409,7 @@ export function commandsFor(a, v = {}, ctx = {}) {
     case "cherryPick": return [["cherry-pick", ...(a.merge ? ["-m", "1"] : []), a.hash]];
     case "revert": return [["revert", "--no-edit", ...(a.merge ? ["-m", "1"] : []), a.hash]];
     case "reset": return [["reset", `--${v.mode}`, a.hash]];
-    case "push": return [["push", ...(v.upstream ? ["--set-upstream"] : []), v.remote, a.name]];
+    case "push": return [["push", ...(v.force ? ["--force-with-lease", "--force-if-includes"] : []), ...(v.upstream ? ["--set-upstream"] : []), v.remote, a.name]];
     case "pushTag": return [["push", v.remote, `refs/tags/${a.name}`]];
     // The message is -m's own argument, so one starting with "-" stays a message.
     case "commit": return [...(v.all ? [["add", "--all"]] : []), ["commit", "-m", message]];
@@ -440,7 +443,7 @@ export function doneText(a, v = {}) {
     case "cherryPick": return `Cherry-picked ${a.short}`;
     case "revert": return `Reverted ${a.short}`;
     case "reset": return `Reset to ${a.short} (${v.mode})`;
-    case "push": return `Pushed ${a.name} to ${v.remote}`;
+    case "push": return `${v.force ? "Force pushed" : "Pushed"} ${a.name} to ${v.remote}`;
     case "pushTag": return `Pushed tag ${a.name} to ${v.remote}`;
     case "commit": return "Committed";
     case "pull": return `Pulled ${a.upstream}`;
@@ -458,8 +461,9 @@ export function doneText(a, v = {}) {
 // Why git refused a push, in words: git says it only in the hints gitError drops.
 const REJECTIONS = [
   [/\(fetch first\)/, "The remote branch has commits this one doesn't. Fetch, then merge or rebase onto it, or push under another name."],
-  [/\(non-fast-forward\)/, "The remote branch has moved on from this one. Merge or rebase onto it first, or push under another name."],
+  [/\(non-fast-forward\)/, "The remote branch has moved on from this one. Merge or rebase onto it first, push under another name, or force push to replace it."],
   [/\(stale info\)/, "The remote branch changed since it was last fetched. Fetch, then try again."],
+  [/\(remote ref updated since checkout\)/, "The remote branch has commits this one never had. Look at them (merge or rebase them in) before force pushing."],
   [/\(already exists\)/, "That name already exists on the remote."],
 ];
 
