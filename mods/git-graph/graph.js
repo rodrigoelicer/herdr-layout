@@ -186,7 +186,7 @@ export class Graph {
       for (;;) {
         const command = await nextCommand();
         if (command === "find" && this.state === "ready") this.find.show(cx);
-        else if (command === "focus") this.handle.focus();
+        else if (command === "focus") { this.handle.focus(); this.redrawShown(cx); }
         cx.notify();
       }
     });
@@ -197,6 +197,13 @@ export class Graph {
     // The Manygit list re-reads too: edits in a working tree don't touch .git.
     cx.timer.every(15000, (cx) => { if (!this.watching || this.state === "workspace") this.refresh(cx, true, true); this.warm(cx); check(); });
     check();
+  }
+
+  // Herdr can show the graph's stack slot blank until the graph draws again once it is
+  // on screen, and the "focus" that comes with the switch may be drawn before the switch
+  // lands: redraw a few times over the next second, or it stays dark until a click.
+  redrawShown(cx) {
+    for (const ms of [50, 250, 1000]) cx.timer.after(ms, (cx) => cx.notify());
   }
 
   key() { return JSON.stringify(location(this.folder)); }
