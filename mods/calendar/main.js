@@ -1,23 +1,33 @@
 // Calendar: one day of meetings at a time from every calendar on this Mac (Google and
 // Outlook included, once their accounts are in System Settings > Internet Accounts), with
 // Join buttons, and a meeting's details when it is clicked. With props {view: "status"}
-// it is the status bar's one-line strip instead, which also posts a reminder before each
-// meeting, answers `calendar.join` and publishes "calendar.alert" for the tab bar's
+// it is the status bar's one-line strip instead, which also posts reminders (toast and sound)
+// before and as each meeting starts, answers `calendar.join` and publishes "calendar.alert" for the tab bar's
 // Calendar button; only that copy does, so nothing fires twice.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, TextView } from "gpui-base";
-import { theme, run, notify, nextCommand, shared, setShared, checking, props } from "herdr";
+import { theme, run, notify, nextCommand, shared, setShared, checking, props, exec, settings } from "herdr";
 import {
   feed, reading, stale, loadFeed, read, readDay, readEvent, HelperMissing, openUrl, copy, PRIVACY, ACCOUNTS,
   hidden, visible, today, onDay, nowAndNext, alertOf, span, colorOf, service, ALERT,
 } from "./feed.js";
 
-const REMIND = 5 * 60_000; // the reminder's lead time
+// Two reminders per meeting, each a toast and one of macOS's own sounds: HEADS_UP before it
+// starts, and as it starts. The second still fires up to LATE after the start (the strip
+// checks every 15 s, and a Mac may wake just after), never later.
+const HEADS_UP = 10 * 60_000, LATE = 2 * 60_000;
+const SOUND = { soon: "Glass", start: "Hero" };
 const SOON = 10 * 60_000; // a meeting starting within this puts Join up front
 const NOTES_SHORT = 1500, GUESTS_SHORT = 12;
 const icon = (name) => `mods/calendar/${name}.svg`;
 const stop = (_e, cx) => cx.stop_propagation();
 const failure = (e) => (e instanceof HelperMissing ? "helper" : String(e?.message ?? e));
+
+// Silent when Herdr's own sounds are off (Settings > Play sounds).
+function chime(name) {
+  if (settings()?.sounds?.enabled === false) return;
+  exec("/usr/bin/afplay", [`/System/Library/Sounds/${name}.aiff`]).catch(() => {});
+}
 
 function store(key, value) {
   try { if (value === undefined) return JSON.parse(localStorage.getItem(key) ?? "null"); localStorage.setItem(key, JSON.stringify(value)); }
@@ -102,31 +112,39 @@ export default class Calendar extends View {
     });
   }
 
-  // One toast per meeting, REMIND before it starts; clicking it joins, or opens the
-  // panel when the meeting has no link. Kept across reloads so a save doesn't repeat one.
+  // A toast per meeting at each stage ("soon", HEADS_UP before; "start"), with one sound per
+  // check however many meetings it covers; clicking joins, or opens the panel when the meeting
+  // has no link. Kept across reloads, keyed by stage and occurrence, so a save repeats none.
   remind(now) {
     if (this.data?.status !== "authorized") return;
-    let changed = false;
-    for (const [id, start] of this.reminded) if (start < now - 3_600_000) { this.reminded.delete(id); changed = true; }
+    let changed = false, sound = null;
+    for (const [key, start] of this.reminded) if (start < now - 3_600_000) { this.reminded.delete(key); changed = true; }
     for (const e of visible(this.data)) {
+      if (e.allDay) continue;
       const lead = e.start - now;
-      if (e.allDay || this.reminded.has(e.id) || lead <= 0 || lead > REMIND) continue;
-      this.reminded.set(e.id, e.start); changed = true;
+      const stage = lead > 0 ? (lead <= HEADS_UP ? "soon" : null) : -lead < LATE && now < e.end ? "start" : null;
+      const key = `${stage}:${e.id}`;
+      if (!stage || this.reminded.has(key)) continue;
+      this.reminded.set(key, e.start); changed = true;
+      if (sound !== SOUND.start) sound = SOUND[stage];
       notify({
         title: e.title,
-        body: `Starts in ${span(lead)} (${e.startLabel} to ${e.endLabel})${e.link ? ". Click to join." : ""}`,
+        body: `${stage === "soon" ? `Starts in ${span(lead)}` : "Starting now"} (${e.startLabel} to ${e.endLabel})${e.link ? ". Click to join." : ""}`,
         level: "info", timeout: 120_000,
         action: { name: e.link ? "calendar.join" : "tabs-graph.calendar" },
       });
     }
+    if (sound) chime(sound);
     if (changed) store("reminded", Object.fromEntries(this.reminded));
   }
 
-  // The meeting about to start comes before one already running: a reminder's click means it.
+  // A reminder's click means the meeting it named: one that started under LATE ago (the
+  // "Starting now" toast), else the one about to start, before one already running.
   join() {
     const now = Date.now(), { current, next } = nowAndNext(this.data, visible(this.data), now);
+    const fresh = current.find((e) => e.link && now - e.start < LATE);
     const soon = next && next.link && next.start - now <= SOON ? next : null;
-    const target = soon ?? current.find((e) => e.link) ?? (next?.link ? next : null);
+    const target = fresh ?? soon ?? current.find((e) => e.link) ?? (next?.link ? next : null);
     if (target) openUrl(target.link);
     else notify({ title: "No meeting to join", body: "Nothing on now or later today has a meeting link.", level: "info", timeout: 5000 });
   }
