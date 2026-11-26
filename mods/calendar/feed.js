@@ -24,10 +24,22 @@ export function stale(at = feed().at) {
   return Date.now() - at >= (window()?.active === false ? BACKGROUND : FRESH);
 }
 
+// Outlook renames a meeting its organizer canceled to "Canceled: …"; that prefix counts as
+// canceled too, and leaves the title, since the panel says so on its own.
+const CANCELED = /^(?:canceled|cancelled|cancelado|cancelada)\s*:\s*/i;
+function tidy(data) {
+  for (const e of [...(data?.events ?? []), data?.event]) {
+    if (!e?.title || !CANCELED.test(e.title)) continue;
+    e.title = e.title.replace(CANCELED, "") || e.title;
+    e.canceled = true;
+  }
+  return data;
+}
+
 async function load(name) {
   try {
     const text = await readTextFile(file(name));
-    return text ? JSON.parse(text) : null;
+    return text ? tidy(JSON.parse(text)) : null;
   } catch { return null; }
 }
 export const loadFeed = () => load("events");
@@ -76,11 +88,12 @@ export const ACCOUNTS = "x-apple.systempreferences:com.apple.Internet-Accounts-S
 
 export const hidden = () => new Set(shared("calendar.hidden") ?? []);
 
-// What the panel and the status bar list: the chosen calendars, without declined or
-// canceled meetings.
-export function visible(data) {
+// The chosen calendars' meetings, without declined ones. Canceled ones only with
+// `canceled`: the day list shows them struck through, while the status bar, the
+// reminders and the tab bar's alert never count them.
+export function visible(data, { canceled = false } = {}) {
   const off = hidden();
-  return (data?.events ?? []).filter((e) => !off.has(e.calendar) && !e.canceled && e.response !== "declined");
+  return (data?.events ?? []).filter((e) => !off.has(e.calendar) && (canceled || !e.canceled) && e.response !== "declined");
 }
 
 export function today(data, now) {

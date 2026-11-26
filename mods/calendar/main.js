@@ -251,32 +251,46 @@ export default class Calendar extends View {
         .on_click((_e, cx) => this.go(0, cx)).child("Today")));
   }
 
+  chip(text, fg, t) {
+    return div().flex_none().px(5).rounded(4).border_1().border_color(t.border).text_size(10).text_color(fg).child(text);
+  }
+
+  // Your answer beside the title: a quiet check for the usual case, a chip for a meeting
+  // still waiting on you or canceled. Nothing on events you aren't a guest of.
+  answerMark(e, id, t) {
+    if (e.canceled) return this.chip("Canceled", t.ansi1, t);
+    if (e.response === "accepted") return div().id(id).flex_none().tooltip("Accepted").accessibility_label("Accepted")
+      .text_color(t.ansi2).child(svg(icon("check")).size(12));
+    if (e.response === "pending" || e.response === "tentative") return this.chip(ANSWER[e.response], t.ansi3, t);
+    return null;
+  }
+
   eventRow(e, day, now, color, calendars, t) {
-    const past = e.end <= now, on = !e.allDay && e.start <= now && now < e.end;
-    const soon = !e.allDay && e.start > now && e.start - now <= SOON;
-    const answer = e.response === "tentative" || e.response === "pending" ? ANSWER[e.response] : null;
+    const past = e.end <= now, live = !e.canceled && !e.allDay;
+    const on = live && e.start <= now && now < e.end, soon = live && e.start > now && e.start - now <= SOON;
+    const mark = this.answerMark(e, `cal-answer-${day.start}-${e.id}`, t);
     const place = e.location && !/^https?:\/\//i.test(e.location) && !/^microsoft teams meeting$/i.test(e.location) ? e.location : null;
     const sub = [place, calendars.get(e.calendar)?.title].filter(Boolean).join(" · ");
     const [top, bottom] = e.allDay ? ["All day", null] : e.start < day.start ? ["until", e.endLabel] : [e.startLabel, e.endLabel];
-    const chip = (text, fg) => div().flex_none().px(5).rounded(4).border_1().border_color(t.border).text_size(10).text_color(fg).child(text);
     return h_flex().id(`cal-${day.start}-${e.id}`).min_h(44).flex_none().px(8).py(5).gap(10).items_center().rounded(7).cursor_pointer()
-      .when(on, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).when(past, (el) => el.opacity(0.5))
+      .when(on, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover)).when(past || e.canceled, (el) => el.opacity(0.5))
       .on_click((_e, cx) => this.openDetail(e, cx))
       .child(div().w(3).h(30).flex_none().rounded(2).bg(color(e, t.accent)))
-      .child(v_flex().w(44).flex_none().text_size(11.5)
+      // Wide enough for a 12-hour "10:30 AM" on one line; a label never wraps.
+      .child(v_flex().w(60).flex_none().text_size(11.5).whitespace_nowrap()
         .child(div().text_color(t.foreground).child(top))
         .when(Boolean(bottom), (el) => el.child(div().text_color(t.dim).child(bottom))))
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(h_flex().min_w(0).gap(6).items_center()
-          .child(div().min_w(0).truncate().child(e.title))
-          .when(on, (el) => el.child(chip("Now", t.accent)))
-          .when(Boolean(answer), (el) => el.child(chip(answer, t.muted))))
+          .child(div().min_w(0).truncate().when(Boolean(e.canceled), (el) => el.line_through().text_color(t.muted)).child(e.title))
+          .when(on, (el) => el.child(this.chip("Now", t.accent, t)))
+          .when(Boolean(mark), (el) => el.child(mark)))
         .when(Boolean(sub), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(sub))))
-      .when(Boolean(e.link) && !past, (el) => el.child(this.joinButton(`cal-join-${e.id}`, e, on || soon, t)));
+      .when(Boolean(e.link) && !past && !e.canceled, (el) => el.child(this.joinButton(`cal-join-${e.id}`, e, on || soon, t)));
   }
 
   dayList(day, data, now, t) {
-    const events = onDay(visible(data), day);
+    const events = onDay(visible(data, { canceled: true }), day);
     if (!events.length) return [div().px(8).py(12).text_size(12).text_color(t.dim).child(day.offset === 0 ? "No meetings today" : "No meetings")];
     const color = colorOf(data), calendars = new Map((data.calendars ?? []).map((c) => [c.id, c]));
     return events.map((e) => this.eventRow(e, day, now, color, calendars, t));
@@ -316,8 +330,8 @@ export default class Calendar extends View {
   detailView(dayLabel, now, t) {
     const det = this.detail, full = det.data?.event, e = full ?? det.summary;
     const color = full?.color || colorOf(this.data)(e, "") || colorOf(this.extra?.data)(e, t.accent);
-    const ended = now >= e.end, on = !e.allDay && e.start <= now && !ended;
-    const status = e.allDay ? null : ended ? "Ended" : on ? `Now, ${span(e.end - now)} left` : e.start - now < 86_400_000 ? `Starts in ${span(e.start - now)}` : null;
+    const ended = now >= e.end, on = !e.canceled && !e.allDay && e.start <= now && !ended;
+    const status = e.canceled ? "Canceled" : e.allDay ? null : ended ? "Ended" : on ? `Now, ${span(e.end - now)} left` : e.start - now < 86_400_000 ? `Starts in ${span(e.start - now)}` : null;
     const place = e.location && !/^https?:\/\//i.test(e.location) && !/^microsoft teams meeting$/i.test(e.location) ? e.location : null;
     const line = (glyph, content) => h_flex().items_start().gap(10).child(svg(icon(glyph)).size(15).mt(1).flex_none().text_color(t.dim)).child(content);
     const heading = (text, extra) => h_flex().gap(8).items_center().text_size(11.5)
@@ -327,21 +341,21 @@ export default class Calendar extends View {
     const sections = [];
     sections.push(h_flex().items_start().gap(10)
       .child(div().w(4).h(22).mt(1).flex_none().rounded(2).bg(color))
-      .child(div().flex_1().min_w(0).text_size(16).font_semibold().child(e.title)));
+      .child(div().flex_1().min_w(0).text_size(16).font_semibold().when(Boolean(e.canceled), (el) => el.line_through().text_color(t.muted)).child(e.title)));
 
     sections.push(v_flex().gap(8).text_size(12.5)
       .child(line("clock", v_flex().gap(2)
         .child(div().child(full?.dateLabel ?? dayLabel))
         .child(h_flex().gap(8).items_center()
           .child(div().text_color(t.muted).child(e.allDay ? "All day" : `${e.startLabel} – ${e.endLabel} (${span(e.end - e.start)})`))
-          .when(Boolean(status), (el) => el.child(div().text_size(11.5).text_color(on ? t.accent : t.dim).child(status))))))
+          .when(Boolean(status), (el) => el.child(div().text_size(11.5).text_color(e.canceled ? t.ansi1 : on ? t.accent : t.dim).child(status))))))
       .when(Boolean(full?.repeats), (el) => el.child(line("repeat", div().text_color(t.muted).child(full.repeats))))
       .when(Boolean(place), (el) => el.child(line("map-pin", div().child(place))))
       .when(Boolean(full?.calendarTitle), (el) => el.child(line("calendar", h_flex().min_w(0).gap(6).items_center()
         .child(div().size(8).flex_none().rounded(4).bg(color))
         .child(div().min_w(0).truncate().text_color(t.muted).child([full.calendarTitle, full.account].filter(Boolean).join(" · ")))))));
 
-    if (e.link) {
+    if (e.link && !e.canceled) {
       const copied = this.copied === e.link;
       sections.push(v_flex().gap(6)
         .child(h_flex().gap(8).items_center()
