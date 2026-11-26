@@ -186,7 +186,7 @@ export class Graph {
       for (;;) {
         const command = await nextCommand();
         if (command === "find" && this.state === "ready") this.find.show(cx);
-        else if (command === "focus") { this.handle.focus(); this.redrawShown(cx); }
+        else if (command === "focus") this.handle.focus();
         cx.notify();
       }
     });
@@ -197,13 +197,6 @@ export class Graph {
     // The Manygit list re-reads too: edits in a working tree don't touch .git.
     cx.timer.every(15000, (cx) => { if (!this.watching || this.state === "workspace") this.refresh(cx, true, true); this.warm(cx); check(); });
     check();
-  }
-
-  // Herdr can show the graph's stack slot blank until the graph draws again once it is
-  // on screen, and the "focus" that comes with the switch may be drawn before the switch
-  // lands: redraw a few times over the next second, or it stays dark until a click.
-  redrawShown(cx) {
-    for (const ms of [50, 250, 1000]) cx.timer.after(ms, (cx) => cx.notify());
   }
 
   key() { return JSON.stringify(location(this.folder)); }
@@ -694,23 +687,37 @@ export class Graph {
 
   // ---- drawing
 
-  graphCell(row, commit, colors, t, width) {
-    const x = (lane) => PAD + lane * LANE + LANE / 2, y = (v) => v * this.rowH(), paths = new Map();
+  // A row's lane lines, built on its first draw at this zoom and kept on the row (a new history
+  // brings new rows). Keep path building out of the per-frame row renderer: Herdr interrupts a
+  // renderer that runs long, and an interrupted one leaves the whole graph unpainted (black)
+  // until the next redraw. A Path is immutable, so later frames only paint it.
+  lanePaths(row, lanes) {
+    const z = this.pathScale(), rowH = this.rowH(), at = `${rowH}|${z}`;
+    if (row.paths?.at === at) return row.paths.list;
     // Elements are scaled by the zoom; before Herdr 0.1.12 a list's paint_path wasn't, so the lines scale to match the dots.
-    const z = this.pathScale(), px = (lane) => x(lane) * z, py = (v) => y(v) * z;
+    const px = (lane) => (PAD + lane * LANE + LANE / 2) * z, py = (v) => v * rowH * z, builders = new Map();
     // One stroked path per color: a row is a handful of paints, however many lanes cross it.
     for (const [a, ya, b, yb, c, dashed] of row.segments) {
-      const color = dashed ? t.dim : colors[c % colors.length], key = `${color}${dashed ? "-" : ""}`;
-      let p = paths.get(key)?.p ?? (dashed ? PathBuilder.stroke(1.5 * z).dash_array([3 * z, 3 * z]) : PathBuilder.stroke(1.5 * z));
+      // Dashed lines are one gray path whatever their lane.
+      const key = dashed ? "-" : String(c % lanes);
+      let p = builders.get(key)?.p ?? (dashed ? PathBuilder.stroke(1.5 * z).dash_array([3 * z, 3 * z]) : PathBuilder.stroke(1.5 * z));
       p = p.move_to(px(a), py(ya));
       if (a === b) p = p.line_to(px(b), py(yb));
       else { const mid = (py(ya) + py(yb)) / 2; p = p.cubic_bezier_to(px(b), py(yb), px(a), mid, px(b), mid); }
-      paths.set(key, { p, color });
+      builders.set(key, { p, lane: c % lanes, dashed });
     }
+    const list = [...builders.values()].map(({ p, lane, dashed }) => ({ path: p.build(), lane, dashed }));
+    row.paths = { at, list };
+    return list;
+  }
+
+  graphCell(row, commit, colors, t, width) {
+    const x = (lane) => PAD + lane * LANE + LANE / 2;
     const color = commit.uncommitted ? t.dim : colors[row.lane % colors.length];
     const dot = div().absolute().left(x(row.lane) - 4).top(this.rowH() / 2 - 4).size(8).rounded(4);
     return div().relative().flex_none().w(width).h(this.rowH()).overflow_hidden()
-      .children([...paths.values()].map(({ p, color }) => window.paint_path(p.build(), color).absolute().top(0).left(0).size_full()))
+      .children(this.lanePaths(row, colors.length).map(({ path, lane, dashed }) =>
+        window.paint_path(path, dashed ? t.dim : colors[lane]).absolute().top(0).left(0).size_full()))
       // HEAD is a ring, as in Git Graph; uncommitted changes a gray one; a stash a ring round a dot.
       .child(commit.stash ? dot.bg(t.background).border(2).border_color(color).flex().items_center().justify_center().child(div().size(2).rounded(1).bg(color))
         : commit.head || commit.uncommitted ? dot.bg(t.background).border(2).border_color(color) : dot.bg(color));
