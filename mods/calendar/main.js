@@ -9,7 +9,7 @@ import { v_flex, h_flex, Scrollbar, TextView } from "gpui-base";
 import { theme, run, notify, nextCommand, shared, setShared, checking, props } from "herdr";
 import {
   feed, reading, stale, loadFeed, read, readDay, readEvent, HelperMissing, openUrl, copy, PRIVACY, ACCOUNTS,
-  hidden, visible, today, onDay, nowAndNext, alertOf, span, colorOf, service,
+  hidden, visible, today, onDay, nowAndNext, alertOf, span, colorOf, service, ALERT,
 } from "./feed.js";
 
 const REMIND = 5 * 60_000; // the reminder's lead time
@@ -261,7 +261,8 @@ export default class Calendar extends View {
     if (e.canceled) return this.chip("Canceled", t.ansi1, t);
     if (e.response === "accepted") return div().id(id).flex_none().tooltip("Accepted").accessibility_label("Accepted")
       .text_color(t.ansi2).child(svg(icon("check")).size(12));
-    if (e.response === "pending" || e.response === "tentative") return this.chip(ANSWER[e.response], t.ansi3, t);
+    if (e.response === "pending") return this.chip(ANSWER.pending, t.muted, t);
+    if (e.response === "tentative") return this.chip(ANSWER.tentative, t.ansi3, t);
     return null;
   }
 
@@ -283,10 +284,31 @@ export default class Calendar extends View {
       .child(v_flex().flex_1().min_w(0).gap(1)
         .child(h_flex().min_w(0).gap(6).items_center()
           .child(div().min_w(0).truncate().when(Boolean(e.canceled), (el) => el.line_through().text_color(t.muted)).child(e.title))
-          .when(on, (el) => el.child(this.chip("Now", t.accent, t)))
+          .when(on, (el) => el.child(this.chip("Now", t.ansi2, t)))
           .when(Boolean(mark), (el) => el.child(mark)))
         .when(Boolean(sub), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(sub))))
       .when(Boolean(e.link) && !past && !e.canceled, (el) => el.child(this.joinButton(`cal-join-${e.id}`, e, on || soon, t)));
+  }
+
+  // The meetings on now and the one starting within ALERT, above whichever day is shown,
+  // in the tab bar button's colours: green while one is on, amber when one is about to start.
+  nowCards(d, now, t) {
+    const { current, next } = nowAndNext(d, visible(d), now);
+    const card = (e, on) => {
+      const color = on ? t.ansi2 : t.ansi3;
+      return h_flex().id(`cal-now-${e.id}`).flex_none().px(10).py(7).gap(10).items_center().rounded(8).border_1().border_color(color)
+        .cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.openDetail(e, cx))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(h_flex().min_w(0).gap(6).items_center().text_size(11.5)
+            .child(div().flex_none().font_semibold().text_color(color).child(on ? "Now" : "Starting soon"))
+            .child(div().min_w(0).truncate().text_color(t.muted)
+              .child(on ? `${span(e.end - now)} left, until ${e.endLabel}` : `in ${span(e.start - now)}, at ${e.startLabel}`)))
+          .child(div().min_w(0).truncate().font_medium().child(e.title)))
+        .when(Boolean(e.link), (el) => el.child(this.joinButton(`cal-now-join-${e.id}`, e, true, t)));
+    };
+    const cards = current.map((e) => card(e, true));
+    if (next && next.start - now <= ALERT) cards.push(card(next, false));
+    return cards.length ? v_flex().flex_none().p(6).gap(6).border_b(1).border_color(t.border).children(cards) : null;
   }
 
   dayList(day, data, now, t) {
@@ -461,8 +483,10 @@ export default class Calendar extends View {
     const extraError = this.extra?.offset === this.offset ? this.extra.error : null;
     const body = shown ? this.dayList(shown.day, shown.data, now, t)
       : [div().px(8).py(12).text_size(12).text_color(extraError ? t.ansi1 : t.dim).child(extraError ? `Couldn't read this day: ${extraError}` : "Loading…")];
+    const live = this.nowCards(d, now, t);
     return root
       .when(this.choosing, (el) => el.child(this.chooser(d, t)))
+      .when(Boolean(live), (el) => el.child(live))
       .child(this.dayBar(shown?.day, t))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("cal-list").absolute().inset_0().overflow_y_scroll().p(6).children(body))
