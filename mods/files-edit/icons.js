@@ -1,15 +1,20 @@
-// The Files tree's icons: Material Icon Theme's, picked as VS Code and Cursor pick them, from
-// the copy scripts/update-file-icons.py makes in material/. Without that copy (it is not
-// tracked), plain file and folder icons, tinted like the rest of the tree.
+// File and folder icons: Material Icon Theme's, picked as VS Code and Cursor pick them, from
+// the release scripts/update-file-icons.py puts in material/. Until the mapping is read,
+// iconPath answers null and callers draw their plain icon. A mod can't import another mod's
+// files, so the tab bar (tabs-graph) and the Git Changes list reach this lookup through
+// globalThis: `api` on the shared cache below.
 import { appHome, readTextFile } from "herdr";
 
 const DIR = "mods/files-edit/material";
-let map = null, loading = null;
+// Mods share one VM: the mapping is read once, whichever mod asks first.
+const cache = globalThis[Symbol.for("herdr.fileIcons.v1")] ??= { map: null, loading: null };
 
-// Reads the mapping once per VM; resolves true once it is there.
+// Resolves true once the mapping is there. Also puts this module's lookup on the cache, for
+// the mods that can't import it.
 export function loadIcons() {
-  return loading ??= readTextFile(`${appHome()}/${DIR}/map.json`)
-    .then((text) => { map = text ? JSON.parse(text) : null; return Boolean(map); })
+  cache.api = { iconPath, isLight, ready: () => Boolean(cache.map) };
+  return cache.loading ??= readTextFile(`${appHome()}/${DIR}/map.json`)
+    .then((text) => { cache.map = text ? JSON.parse(text) : null; return Boolean(cache.map); })
     .catch(() => false);
 }
 
@@ -21,7 +26,7 @@ export function isLight(color) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 140;
 }
 
-const pick = (section, key, light) => (light && map.light[section]?.[key]) || map[section][key];
+const pick = (section, key, light) => (light && cache.map.light[section]?.[key]) || cache.map[section][key];
 
 // A file: its whole name, then its dotted endings longest first ("test.ts" before "ts");
 // names match without case, as in VS Code.
@@ -34,19 +39,19 @@ function fileIcon(name, light) {
     const ext = pick("fileExtensions", parts.slice(i).join("."), light);
     if (ext) return ext;
   }
-  return map.file;
+  return cache.map.file;
 }
 
 // A folder: its own icon by name, or the plain one; open folders take the "-open" variant
 // unless the theme names another.
 function folderIcon(name, open, light) {
   const lower = name.toLowerCase(), icon = pick("folderNames", lower, light);
-  if (!icon) return open ? map.folderExpanded : map.folder;
+  if (!icon) return open ? cache.map.folderExpanded : cache.map.folder;
   return open ? pick("folderNamesExpanded", lower, light) || `${icon}-open` : icon;
 }
 
-// The icon's path for image(), or null while there's no Material copy.
+// The icon's path for image(), or null until the mapping is read.
 export function iconPath(name, { dir = false, open = false, light = false } = {}) {
-  if (!map) return null;
+  if (!cache.map) return null;
   return `${DIR}/icons/${dir ? folderIcon(name, open, light) : fileIcon(name, light)}.svg`;
 }

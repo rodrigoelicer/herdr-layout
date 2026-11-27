@@ -1,10 +1,15 @@
 // The sidebar's Changes section: Cursor's Source Control on herdr's Changes panel. Staged and
 // unstaged files in two lists, each file (and each list) staged, unstaged or discarded, and the
 // commit box. Clicking a file shows its diff in the space's diff tab (diff.js).
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
 import { spaces, panes, focused, shared, exec, watchFolder, theme, window, layout, run, openOverlay, nextCommand } from "herdr";
 import { READ, LITERAL, icon, requestDiff, diffRequest, diffTitle } from "./common.js";
+
+// The file icons files-edit shares on globalThis (mods/files-edit/icons.js), since a mod can't
+// import another mod's files. Null until files-edit starts; its iconPath answers null until
+// the icons are read, and the plain icon shows meanwhile.
+const fileIcons = () => globalThis[Symbol.for("herdr.fileIcons.v1")]?.api ?? null;
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -150,6 +155,8 @@ function diffPane(space) {
 export class ChangesList {
   init(cx) {
     this.files = []; this.message = ""; this.handle = cx.focus_handle();
+    // Redraws once files-edit has read the file icons (it may start after this mod).
+    cx.spawn(async (cx) => { for (let i = 0; i < 100 && !fileIcons()?.ready(); i++) await cx.sleep(300); cx.notify(); });
     // The folder last shown, so a diff tab focused after a restart still has one.
     try { this.here = JSON.parse(localStorage.getItem("here") ?? "null") ?? undefined; } catch { this.here = undefined; }
     this.input = InputState.new({ placeholder: "Commit message" });
@@ -427,6 +434,7 @@ export class ChangesList {
   // A file's actions show while the pointer is on it; otherwise its line counts do.
   fileRow(f, t) {
     const parts = f.path.split("/"), name = parts.pop(), hovered = this.hovered === f.key;
+    const icons = fileIcons(), fileIcon = icons?.iconPath(name, { light: icons.isLight(t.chrome) });
     const color = f.status === "A" || f.status === "U" ? t.ansi2 : f.status === "D" || f.status === "!" ? t.ansi1 : t.blocked;
     const buttons = f.section === "staged"
       ? [this.iconButton(`unstage-${f.key}`, "minus", "Unstage", (cx) => this.unstage([f], cx), t)]
@@ -437,6 +445,7 @@ export class ChangesList {
       .on_hover((on, cx) => { this.hovered = on ? f.key : this.hovered === f.key ? null : this.hovered; cx.notify(); })
       .on_click((_e, cx) => this.pick(f, cx))
       .child(div().w(12).flex_none().text_size(11).text_color(color).child(f.status))
+      .when(Boolean(fileIcon), (e) => e.child(image(fileIcon).size(16).flex_none()))
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .child(div().flex_none().max_w(170).truncate().child(name))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(parts.join("/"))))

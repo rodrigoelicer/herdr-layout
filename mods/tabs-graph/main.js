@@ -3,6 +3,11 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, keys } from "herdr";
 
+// The file icons files-edit shares on globalThis (mods/files-edit/icons.js), since a mod can't
+// import another mod's files. Null until files-edit starts; its iconPath answers null until
+// the icons are read, and the plain icon shows meanwhile.
+const fileIcons = () => globalThis[Symbol.for("herdr.fileIcons.v1")]?.api ?? null;
+
 // The key bound to a command in keys.json, in any section, drawn as macOS draws it
 // (⌘G) or as "Ctrl+G" elsewhere; "" when nothing binds it.
 function shortcut(action) {
@@ -72,6 +77,8 @@ export default class Tabs extends View {
     cx.spawn(async (cx) => { for (;;) { this.togglePanel(await nextCommand()); cx.notify(); } });
     // The Calendar button's countdown.
     cx.timer.every(15_000, (cx) => { if (shared("calendar.alert")) cx.notify(); });
+    // Redraws once files-edit has read the file icons (it may start after this mod).
+    cx.spawn(async (cx) => { for (let i = 0; i < 100 && !fileIcons()?.ready(); i++) await cx.sleep(300); cx.notify(); });
   }
 
   // The Calendar button warns about meetings, from what the calendar mod publishes as
@@ -202,6 +209,10 @@ export default class Tabs extends View {
     const face = (c) => {
       const lead = panes().find(p => p.tab === c.id && p.program?.agent) ?? panes().find(p => p.tab === c.id);
       const program = lead?.program, name = label(c, lead);
+      // A file tab shows its file's icon, as in the Files tree.
+      const file = lead?.mod === "files-edit" ? Object.values(shared("files-edit.slots") ?? {}).find(e => e?.pane === lead.pane)?.file : null;
+      const icons = file ? fileIcons() : null;
+      const fileIcon = icons?.iconPath(file.split(/[\\/]/).pop(), { light: icons.isLight(t.chrome) });
       const modIcon = {
         "files-edit": "mods/files-edit/file.svg",
         "git-changes": "mods/git-changes/changes.svg",
@@ -209,7 +220,7 @@ export default class Tabs extends View {
       }[lead?.mod];
       return [
         program?.icon && (program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)),
-        modIcon && svg(modIcon).size(14).text_color(t.muted),
+        fileIcon ? image(fileIcon).size(14) : modIcon && svg(modIcon).size(14).text_color(t.muted),
         div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name),
       ].filter(Boolean);
     };

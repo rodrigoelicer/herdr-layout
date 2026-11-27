@@ -5,9 +5,11 @@ import { View } from "gpui-kit";
 import { props, nextCommand } from "herdr";
 import { Tree } from "./tree.js";
 import { FileEditor } from "./editor.js";
+import { loadIcons } from "./icons.js";
 
 export default class Files extends View {
   init(_props, cx) {
+    loadIcons(); // so the tab bar and Git Changes get file icons from any copy, tree or editor
     this.part = props()?.slot ? new FileEditor() : new Tree();
     this.part.init(cx);
     cx.spawn(async (cx) => { for (;;) { this.part.command?.(await nextCommand()); cx.notify(); } });
