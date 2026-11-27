@@ -58,19 +58,21 @@ and the link it opens, `{id}` standing for the ticket.
 
 The JWT chip reads `jwt.json` in this folder, which git ignores: the command whose standard
 output is the token, and the folder it runs in. A line it prints on standard error goes in
-the toast. Without the file the chip stays empty.
+the toast. Without the file the chip stays empty. `spaces`, optional, names the spaces the
+chip and Cmd-Shift-J work in; in any other space the chip is empty.
 
 ```json
-{ "dir": "~/code/my-app", "command": ["just", "local", "token"] }
+{ "dir": "~/code/my-app", "command": ["just", "local", "token"], "spaces": ["my-app"] }
 ```
 
 The agent task chip reads `agent-task.json` in this folder, which git ignores: the first
 message (`task`, here a Claude Code skill), the folder the agent starts in, the tab's name
-and the chip's label. `argv` picks the agent and defaults to `["claude"]`. Without the file
-the chip stays empty.
+and the chip's label. `argv` picks the agent and defaults to `["claude"]`. `spaces`,
+optional, names the spaces the chip and Cmd-Shift-U work in, as for the JWT chip. Without
+the file the chip stays empty.
 
 ```json
-{ "label": "Update", "name": "Weekly update", "dir": "~/code/my-app", "task": "/weekly-update" }
+{ "label": "Update", "name": "Weekly update", "dir": "~/code/my-app", "task": "/weekly-update", "spaces": ["my-app"] }
 ```
 
 The Claude Code mods load in every Claude session once Claude Code is pointed at them, in

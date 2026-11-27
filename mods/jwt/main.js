@@ -3,11 +3,12 @@
 // standard error, if any, says whose it is and goes in the toast. The command and the
 // folder it runs in come from jwt.json in Herdr's home folder, a local file the repository
 // ignores, since both name a project:
-//   { "dir": "~/code/my-app", "command": ["just", "local", "token"] }
-// Without it the chip is empty and the shortcut says what is missing.
+//   { "dir": "~/code/my-app", "command": ["just", "local", "token"], "spaces": ["my-app"] }
+// "spaces", if given, names the spaces the chip and the shortcut work in; elsewhere the
+// chip is empty. Without the file the chip is empty and the shortcut says what is missing.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { exec, readTextFile, appHome, home, theme, notify, nextCommand, checking } from "herdr";
+import { exec, readTextFile, appHome, home, theme, notify, nextCommand, checking, spaces } from "herdr";
 
 const COPIED_MS = 2000;
 
@@ -36,6 +37,10 @@ export default class Jwt extends View {
         notify({ title: "JWT", body: `No command set: add jwt.json to ${appHome()}.`, level: "warning" });
         return;
       }
+      if (!shownHere(config)) {
+        notify({ title: "JWT", body: `Set up for ${config.spaces.join(", ")} only.`, level: "warning" });
+        return;
+      }
       this.state = "busy";
       cx.notify();
       try {
@@ -60,7 +65,7 @@ export default class Jwt extends View {
   render() {
     const t = theme(), config = this.config;
     const bar = h_flex().size_full().min_w(0).px(10).items_center().justify_end().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted);
-    if (!config) return bar;
+    if (!config || !shownHere(config)) return bar;
     const copied = this.state === "copied", busy = this.state === "busy";
     const tip = `Copy a JWT (Cmd-Shift-J): runs ${config.command.join(" ")} in ${config.dir}`;
     return bar.child(h_flex().id("jwt-chip").gap(5).items_center().cursor_pointer().tooltip(tip).accessibility_label(tip)
@@ -72,12 +77,19 @@ export default class Jwt extends View {
   }
 }
 
-// jwt.json as { dir, command: string[] }, `~` expanded; null when missing or malformed.
+// Whether the shown space is one the config names; a config naming none works in all of them.
+function shownHere(config) {
+  return !config.spaces || config.spaces.includes(spaces().find((s) => s.active)?.name);
+}
+
+// jwt.json as { dir, command: string[], spaces: string[] | null }, `~` expanded; null when
+// missing or malformed.
 async function readConfig() {
   try {
     const text = await readTextFile(`${appHome()}/jwt.json`);
     const c = text ? JSON.parse(text) : null;
-    const ok = c && typeof c.dir === "string" && Array.isArray(c.command) && c.command.length && c.command.every((a) => typeof a === "string");
-    return ok ? { dir: c.dir.replace(/^~(?=$|\/)/, home()), command: c.command } : null;
+    const strings = (v) => Array.isArray(v) && v.length && v.every((a) => typeof a === "string");
+    const ok = c && typeof c.dir === "string" && strings(c.command) && (c.spaces === undefined || strings(c.spaces));
+    return ok ? { dir: c.dir.replace(/^~(?=$|\/)/, home()), command: c.command, spaces: c.spaces ?? null } : null;
   } catch { return null; }
 }
