@@ -1,4 +1,4 @@
-// The focused terminal's folder as a lazy tree in the sidebar. Clicking a file opens it in a tab
+// The focused terminal's folder as a lazy tree in the right drawer. Clicking a file opens it in a tab
 // of its own, or goes to the tab that already shows it; Cmd-click or Ctrl-click shows it in an
 // editor pane beside this tab's terminals instead.
 import { div, svg, image } from "gpui-kit";
@@ -87,15 +87,12 @@ function find(node, id) {
   return null;
 }
 
-// The sidebar's rail goes by its width, as in the agents and spaces lists.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
-
-// Files shares a section with Git Changes, under the sidebar-tools mod's tabs: this block is at
-// 0 px while the other tab is picked, and the section at the tabs' height (TABS_HEAD, that
-// mod's HEAD) while folded. Out of sight, the tree doesn't read the disk.
-const BLOCK = "sidebar-files", SECTION = "sidebar-tools", TABS_HEAD = 34;
+// Files is one of the right drawer's tools (the rail mod picks them): this block is at 0 px
+// while another tool is picked, and the drawer too while closed. Out of sight, the tree doesn't
+// read the disk.
+const BLOCK = "drawer-files", DRAWER = "drawer";
 const px = (id) => find(layout(), id)?.size?.px;
-const hidden = () => px(BLOCK) === 0 || (px(SECTION) ?? Infinity) <= TABS_HEAD;
+const hidden = () => px(BLOCK) === 0 || px(DRAWER) === 0;
 
 export class Tree {
   init(cx) {
@@ -380,7 +377,7 @@ export class Tree {
     this.resolvePending();
     const t = theme();
     const panel = v_flex().id("files-sidebar").size_full().min_h(0).bg(t.chrome).text_color(t.foreground).text_size(13);
-    if (narrow() || hidden()) return panel;
+    if (hidden()) return panel;
     // The folder the tree shows (it follows the focused terminal); the tab above names the section.
     const head = h_flex().id("files-head").px(14).h(26).flex_none().items_center().text_size(11).text_color(t.dim)
       .when(Boolean(this.root), (e) => e.tooltip(this.root))

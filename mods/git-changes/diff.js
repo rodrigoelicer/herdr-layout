@@ -1,4 +1,4 @@
-// A diff tab: one changed file's diff across the work area. The sidebar list picks the file
+// A diff tab: one changed file's diff across the work area. The Changes list picks the file
 // and asks again after each refresh, so the diff follows the file as it changes.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
@@ -109,7 +109,7 @@ export class DiffView {
     const t = theme(), size = settings().font_size, r = this.request;
     const path = r?.path ?? "", cut = path.lastIndexOf("/"), dir = cut >= 0 ? path.slice(0, cut + 1) : "", name = path.slice(cut + 1);
     const side = !r ? "" : r.gone ? "No changes left" : r.fresh ? "Untracked" : r.section === "staged" ? "Staged" : "Unstaged";
-    const message = !r ? "Pick a changed file in the sidebar" : r.gone ? "This file has no uncommitted changes now." : this.error || (this.loading ? "Loading diff…" : null);
+    const message = !r ? "Pick a changed file in Changes" : r.gone ? "This file has no uncommitted changes now." : this.error || (this.loading ? "Loading diff…" : null);
     return v_flex().id("diff").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .child(h_flex().h(34).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
         .child(h_flex().id("diff-path").flex_1().min_w(0).items_center().text_size(12).when(Boolean(path), el => el.tooltip(path))

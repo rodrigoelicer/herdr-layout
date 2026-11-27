@@ -1,4 +1,4 @@
-// What the sidebar list (list.js) and the diff tab (diff.js) share.
+// What the Changes list (list.js) and the diff tab (diff.js) share.
 
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.

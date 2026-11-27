@@ -8,17 +8,17 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 
 | Path | What it is |
 | --- | --- |
-| `layouts/main-graph.json` | The main layout: the tab bar, the sidebar's lists, a side panel (Calendar, or the space's project), a Git Graph section along the bottom (hidden until opened, drag its top edge to resize) and the status bar's chips |
+| `layouts/main-graph.json` | The main layout. Where a thing sits says what it applies to: the sidebar's Spaces and Agents on the left (where to go), a rail and a drawer on the right for the shown space (Files, Changes, Docker, under the space's head), a Git Graph section along the bottom (hidden until opened, drag its top edge to resize), the status bar's chips for the rest (Git Graph, calendar, memory), and only tabs along the top |
 | `themes/atom-one-dark-cursor.json` | Atom One Dark, matched to Cursor's colours |
 | `keys.json`, `settings.json` | Key bindings and app settings |
 | `mods/git-graph` | [herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) with local changes (below) |
-| `mods/tabs-graph` | The tab bar, with a Calendar button (it always opens on today's meetings) and, in a space with a project, a button named after it whose dot is its containers' state: red when one crashed or is unhealthy in a group in use, amber while one starts, green while they run. A Git Graph tab shows the graph's icon and takes the keyboard when selected |
-| `mods/files-edit` | The sidebar's file tree, with Material Icon Theme's file icons (also on file tabs and in Git Changes), and an editor: a file opens in a tab of its own, or Cmd/Ctrl-click opens it beside the terminals. Unsaved edits are kept as drafts (in `.files-edit-drafts.json` here, which git ignores) through closing, quitting and reloads, and Cmd-W on an edited file asks first |
-| `mods/git-changes` | Source control in the sidebar: staged and unstaged lists, stage, unstage, discard, commit, and a diff tab; the header names the repo and branch, and the dialogs list the files |
-| `mods/sidebar-tools` | The Files and Changes tabs over the sidebar's last section, which shows one of the two at a time (the Changes tab counts the changed files). Pressing the open tab or the chevron folds the section to its tabs; the palette has "Show Files" and "Show Git Changes" |
-| `mods/project` | A space's project (set up below): its panel's head, with Copy JWT and an agent task such as a Claude skill, over the Docker panel. The palette has "Copy JWT", "Run project task" and "Toggle project panel" |
-| `mods/docker` | The Docker panel, in the project panel: containers with their memory use, start, stop and restart, and compose up, optionally in groups per compose project (set up below), the space's project first |
-| `mods/calendar` | Meetings from macOS Calendar (Google and Outlook accounts added in Internet Accounts), one day at a time with each meeting's details, an alert on the Calendar button from 30 minutes before, and a reminder with a sound 10 minutes before and as it starts |
+| `mods/tabs-graph` | The tab bar: tabs and the new-tab button only. A file tab shows its file's icon, and a Git Graph tab shows the graph's icon and takes the keyboard when selected |
+| `mods/files-edit` | The drawer's file tree, with Material Icon Theme's file icons (also on file tabs and in Git Changes), and an editor: a file opens in a tab of its own, or Cmd/Ctrl-click opens it beside the terminals. Unsaved edits are kept as drafts (in `.files-edit-drafts.json` here, which git ignores) through closing, quitting and reloads, and Cmd-W on an edited file asks first |
+| `mods/git-changes` | Source control in the drawer: staged and unstaged lists, stage, unstage, discard, commit, and a diff tab; the header names the repo and branch, and the dialogs list the files |
+| `mods/rail` | The rail on the right edge: Files, Changes (with the number of changed files) and, in a space whose project has containers, Docker (with a dot for their state: red when one crashed or is unhealthy in a group in use, amber while one starts, green while they run). Each opens the drawer beside it on that tool, and pressing the open one closes it; each space remembers its drawer. The palette has "Show Files", "Show Git Changes", "Show Docker" and "Toggle the right drawer" |
+| `mods/project` | The drawer's head: the space's name and branch and, for a space with a project (set up below), Copy JWT and an agent task such as a Claude skill. The palette has "Copy JWT" and "Run project task" |
+| `mods/docker` | The Docker panel, in the drawer: containers with their memory use, start, stop and restart, and compose up, optionally in groups per compose project (set up below), the space's project first |
+| `mods/calendar` | Meetings from macOS Calendar (Google and Outlook accounts added in Internet Accounts), in a popup from a status-bar chip (clicking it again closes it), one day at a time with each meeting's details. The chip shows the meeting on now and the next one from 30 minutes before, its countdown amber from 5 minutes before, and a reminder with a sound comes 10 minutes before and as it starts; the palette has "Show today's meetings" |
 | `mods/memory` | A status-bar chip with macOS memory pressure, the share in use and swap, and a list of what is using memory (apps summed), with Stop for your own processes outside apps |
 | `claude-mods/reply-contrast` | A Claude Code mod, not a Herdr one: in the terminal transcript it frames each turn's final answer and dims the text written between tool calls (set up below) |
 | `claude-mods/copy-button` | A Claude Code mod: in the terminal transcript, a copy icon (⿻) under each block of Claude's reply copies its text as written (markdown, as `/copy` does), without the spaces and frame lines a mouse selection picks up. The click needs Claude Code's fullscreen layout (set up below) |
@@ -33,7 +33,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 - A Branches dropdown to show only some branches, remembered per repository.
 - ↑ and ↓ move the selected commit.
 - An open button on each changed file, which opens it in `files-edit`.
-- "Open Changes" goes to `git-changes` in the sidebar.
+- "Open Changes" opens the drawer on `git-changes`.
 - A Hide button in the toolbar when the layout names the node it sits in (`props.hides`), as the bottom section does; the keyboard goes back to the terminal.
 - Beside it, Move to a tab: hides the section and opens the graph in a tab of its own, next to the agents' tabs, on the repository it shows (`Git · repo`); closing that tab is how it goes away.
 

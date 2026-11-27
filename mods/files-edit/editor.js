@@ -1,4 +1,4 @@
-// An editor pane: one file at a time, which the sidebar tree swaps. A local file is editable
+// An editor pane: one file at a time, which the Files tree swaps. A local file is editable
 // (Cmd-S or Ctrl-S saves); a remote, very large or mixed-line-ending one stays read-only.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
@@ -316,6 +316,6 @@ export class FileEditor {
       .when(Boolean(this.note), el => el.child(div().flex_none().px(12).py(6).text_size(12).text_color(t.ansi1).border_b(1).border_color(t.border).child(this.note)))
       .child(this.code
         ? Editor.new(this.code).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0)
-        : div().p(12).text_color(t.dim).child(this.full ? this.fileError || "Loading file…" : "Pick a file in the sidebar"));
+        : div().p(12).text_color(t.dim).child(this.full ? this.fileError || "Loading file…" : "Pick a file in Files"));
   }
 }

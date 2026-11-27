@@ -1,5 +1,5 @@
 // Modified from Herdr's built-in `files` mod (Apache License 2.0, see LICENSES/Apache-2.0.txt).
-// Files: the sidebar tree (tree.js) and the editor panes it opens (editor.js). A copy whose
+// Files: the drawer's tree (tree.js) and the editor panes it opens (editor.js). A copy whose
 // props carry a `slot` is an editor pane; any other copy is the tree.
 import { View } from "gpui-kit";
 import { props, nextCommand } from "herdr";

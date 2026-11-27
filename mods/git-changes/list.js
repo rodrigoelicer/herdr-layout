@@ -1,4 +1,4 @@
-// The sidebar's Changes section: Cursor's Source Control on herdr's Changes panel. Staged and
+// The right drawer's Changes: Cursor's Source Control on herdr's Changes panel. Staged and
 // unstaged files in two lists, each file (and each list) staged, unstaged or discarded, and the
 // commit box. Clicking a file shows its diff in the space's diff tab (diff.js).
 import { div, svg, image } from "gpui-kit";
@@ -126,16 +126,13 @@ function find(node, id) {
   return null;
 }
 
-// The sidebar's rail goes by its width, as in the agents and spaces lists.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
-
-// Git Changes shares a section with Files, under the sidebar-tools mod's tabs: this block is at
-// 0 px while the other tab is picked, and the section at the tabs' height (TABS_HEAD, that
-// mod's HEAD) while folded. Out of sight it still reads the repo, for the count on its tab
-// (COUNT, the number of changed files, written only when it changes: every write redraws every mod).
-const BLOCK = "sidebar-changes", SECTION = "sidebar-tools", TABS_HEAD = 34, COUNT = "git-changes.count";
+// Git Changes is one of the right drawer's tools (the rail mod picks them): this block is at
+// 0 px while another tool is picked, and the drawer too while closed. Out of sight it still reads
+// the repo, for the count on the rail (COUNT, the number of changed files, written only when it
+// changes: every write redraws every mod).
+const BLOCK = "drawer-changes", DRAWER = "drawer", COUNT = "git-changes.count";
 const px = (id) => find(layout(), id)?.size?.px;
-const hidden = () => px(BLOCK) === 0 || (px(SECTION) ?? Infinity) <= TABS_HEAD;
+const hidden = () => px(BLOCK) === 0 || px(DRAWER) === 0;
 
 // The space's diff tab: the one git-changes pane among its tabs.
 function diffPane(space) {
@@ -160,13 +157,13 @@ export class ChangesList {
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     // "git-changes.discard" and "git-changes.stage-all" answer the confirm dialogs; "git-changes.reveal" (Git Graph's
-    // Open Changes) opens the section on this tab.
+    // Open Changes) opens the drawer on Changes.
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "discard") this.discardConfirmed(cx);
         else if (command === "stage-all") this.stageAllConfirmed(cx);
-        else if (command === "reveal") run("sidebar-tools.changes");
+        else if (command === "reveal") run("rail.changes");
         cx.notify();
       }
     });
@@ -457,9 +454,9 @@ export class ChangesList {
       .on_key_down((e, cx) => {
         if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
       });
-    if (narrow() || hidden()) return panel;
+    if (hidden()) return panel;
     const add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
-    // The repo and branch the lists show (they follow the focused terminal); the tab above names the section.
+    // The repo and branch the lists show (they follow the focused terminal).
     const head = h_flex().id("changes-head").px(14).h(26).flex_none().items_center().gap(6).text_size(11).text_color(t.dim)
       .child(div().id("changes-repo").flex_1().min_w(0).truncate()
         .when(Boolean(this.root), (e) => e.tooltip(this.root).child(`${this.root.split(/[\\/]/).pop()}${this.branch ? ` · ${this.branch}` : ""}`)))

@@ -46,53 +46,6 @@
                 "weight": 1
               },
               "min": 90
-            },
-            {
-              "id": "sidebar-tools",
-              "type": "column",
-              "resizable": false,
-              "size": {
-                "px": 34
-              },
-              "min": 34,
-              "children": [
-                {
-                  "id": "sidebar-tools-tabs",
-                  "type": "block",
-                  "content": {
-                    "mod": "sidebar-tools"
-                  },
-                  "size": {
-                    "px": 34
-                  }
-                },
-                {
-                  "id": "sidebar-files",
-                  "type": "block",
-                  "content": {
-                    "mod": "files-edit",
-                    "props": {
-                      "view": "tree"
-                    }
-                  },
-                  "size": {
-                    "weight": 1
-                  }
-                },
-                {
-                  "id": "sidebar-changes",
-                  "type": "block",
-                  "content": {
-                    "mod": "git-changes",
-                    "props": {
-                      "view": "list"
-                    }
-                  },
-                  "size": {
-                    "px": 0
-                  }
-                }
-              ]
             }
           ]
         },
@@ -134,118 +87,148 @@
           "window_drag": true
         },
         {
-          "id": "work-split",
-          "type": "column",
+          "id": "work-area",
+          "type": "row",
           "children": [
             {
-              "id": "work-body",
-              "type": "row",
+              "id": "work-split",
+              "type": "column",
               "children": [
                 {
-                  "id": "main",
+                  "id": "work-body",
+                  "type": "row",
+                  "children": [
+                    {
+                      "id": "main",
+                      "type": "block",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "header": {
+                            "content": {
+                              "mod": "pane"
+                            },
+                            "reveal": "always",
+                            "height": 30,
+                            "position": "top"
+                          },
+                          "background": "background",
+                          "border": {
+                            "width": 1,
+                            "color": "border"
+                          },
+                          "focus": {
+                            "width": 1,
+                            "color": "accent"
+                          },
+                          "radius": 10,
+                          "gap": 8,
+                          "lone": true
+                        }
+                      }
+                    }
+                  ],
+                  "padding": 8,
+                  "gap": 8
+                },
+                {
+                  "id": "graph-section",
                   "type": "block",
                   "content": {
-                    "tab": "active",
-                    "pane": {
-                      "header": {
-                        "content": {
-                          "mod": "pane"
-                        },
-                        "reveal": "always",
-                        "height": 30,
-                        "position": "top"
-                      },
-                      "background": "background",
-                      "border": {
-                        "width": 1,
-                        "color": "border"
-                      },
-                      "focus": {
-                        "width": 1,
-                        "color": "accent"
-                      },
-                      "radius": 10,
-                      "gap": 8,
-                      "lone": true
+                    "mod": "git-graph",
+                    "props": {
+                      "hides": "graph-section"
                     }
+                  },
+                  "size": {
+                    "px": 340
+                  },
+                  "min": 140,
+                  "max": 900,
+                  "hidden": true,
+                  "padding": 8
+                }
+              ],
+              "divider": {
+                "width": 1,
+                "color": "#00000000",
+                "hover": "accent"
+              }
+            },
+            {
+              "id": "drawer",
+              "type": "column",
+              "resizable": false,
+              "children": [
+                {
+                  "id": "drawer-head",
+                  "type": "block",
+                  "content": {
+                    "mod": "project"
+                  },
+                  "size": {
+                    "px": 46
                   }
                 },
                 {
-                  "id": "panel",
-                  "type": "column",
-                  "children": [
-                    {
-                      "id": "panel-body",
-                      "type": "stack",
-                      "children": [
-                        {
-                          "id": "calendar",
-                          "type": "block",
-                          "content": {
-                            "mod": "calendar"
-                          }
-                        },
-                        {
-                          "id": "project",
-                          "type": "column",
-                          "gap": 8,
-                          "resizable": false,
-                          "children": [
-                            {
-                              "id": "project-head",
-                              "type": "block",
-                              "content": {
-                                "mod": "project"
-                              },
-                              "size": {
-                                "px": 46
-                              }
-                            },
-                            {
-                              "id": "docker",
-                              "type": "block",
-                              "content": {
-                                "mod": "docker"
-                              }
-                            }
-                          ]
-                        }
-                      ],
-                      "active": "project"
+                  "id": "drawer-files",
+                  "type": "block",
+                  "content": {
+                    "mod": "files-edit",
+                    "props": {
+                      "view": "tree"
                     }
-                  ],
-                  "size": {
-                    "px": 368
                   },
-                  "min": 280,
-                  "max": 900,
-                  "hidden": true
+                  "size": {
+                    "weight": 1
+                  }
+                },
+                {
+                  "id": "drawer-changes",
+                  "type": "block",
+                  "content": {
+                    "mod": "git-changes",
+                    "props": {
+                      "view": "list"
+                    }
+                  },
+                  "size": {
+                    "px": 0
+                  }
+                },
+                {
+                  "id": "drawer-docker",
+                  "type": "block",
+                  "content": {
+                    "mod": "docker"
+                  },
+                  "size": {
+                    "px": 0
+                  }
                 }
               ],
-              "padding": 8,
-              "gap": 8
+              "size": {
+                "px": 0
+              },
+              "max": 900,
+              "background": "chrome"
             },
             {
-              "id": "graph-section",
+              "id": "rail",
               "type": "block",
               "content": {
-                "mod": "git-graph",
-                "props": {
-                  "hides": "graph-section"
-                }
+                "mod": "rail"
               },
               "size": {
-                "px": 340
+                "px": 44
               },
-              "min": 140,
-              "max": 900,
-              "hidden": true,
-              "padding": 8
+              "min": 44,
+              "max": 44
             }
           ],
           "divider": {
             "width": 1,
-            "color": "#00000000",
+            "color": "border",
             "hover": "accent"
           }
         },
@@ -271,6 +254,19 @@
               }
             },
             {
+              "id": "status-calendar",
+              "type": "block",
+              "content": {
+                "mod": "calendar",
+                "props": {
+                  "view": "status"
+                }
+              },
+              "size": {
+                "px": 120
+              }
+            },
+            {
               "id": "status-memory",
               "type": "block",
               "content": {
@@ -281,19 +277,6 @@
               },
               "size": {
                 "px": 240
-              }
-            },
-            {
-              "id": "status-calendar",
-              "type": "block",
-              "content": {
-                "mod": "calendar",
-                "props": {
-                  "view": "status"
-                }
-              },
-              "size": {
-                "px": 0
               }
             },
             {

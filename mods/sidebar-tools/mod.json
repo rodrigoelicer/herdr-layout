@@ -1,7 +1,0 @@
-{
-  "place": "none",
-  "palette": [
-    { "title": "Show Files", "command": "sidebar-tools.files", "words": "files tree explorer sidebar" },
-    { "title": "Show Git Changes", "command": "sidebar-tools.changes", "words": "git changes source control stage commit sidebar" }
-  ]
-}

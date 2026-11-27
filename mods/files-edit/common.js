@@ -1,4 +1,4 @@
-// What the sidebar tree and the editor panes share.
+// What the Files tree and the editor panes share.
 import { shared, setShared, panes, appHome, readTextFile, writeTextFile, checking } from "herdr";
 
 // One VM holds every copy: unsaved drafts (by full path) and each editor pane's open file

@@ -1,1 +1,7 @@
-{ "place": "none", "palette": [{ "title": "Join the current or next meeting", "command": "calendar.join", "words": "calendar meeting meet teams zoom" }] }
+{
+  "place": "none",
+  "palette": [
+    { "title": "Join the current or next meeting", "command": "calendar.join", "words": "calendar meeting meet teams zoom" },
+    { "title": "Show today's meetings", "command": "calendar.open", "words": "calendar meetings agenda today schedule" }
+  ]
+}

@@ -1,24 +1,25 @@
-// A space's project: the head of its panel (the space's name, Copy JWT, its agent task) over
-// the Docker panel, and the palette commands for both. Projects come from projects.json in
-// Herdr's home, a local file the repository ignores (it names your projects), keyed by space name:
+// A space's project: the right drawer's head (the space's name and branch, Copy JWT, its agent
+// task), over whichever tool the rail picked, and the palette commands for both. Projects come
+// from projects.json in Herdr's home, a local file the repository ignores (it names your projects), keyed by space name:
 //   { "my-app": {
 //       "jwt": { "dir": "~/code/my-app", "command": ["just", "local", "token"] },
 //       "task": { "label": "Update", "name": "Weekly update", "dir": "~/code/my-app", "task": "/weekly-update" },
 //       "docker": { "compose": "my-app", "groups": [{ "name": "Core", "core": true, "services": ["db"] }] } } }
-// Every part is optional. The tab bar (tabs-graph) shows a button for the shown space's project
-// that opens the panel; the Docker panel reads "docker" from the same file (its groups).
+// Every part is optional, and a space with none still gets its name and branch in the head. The
+// rail offers Docker in a space whose project names a compose project; the Docker panel reads
+// "docker" from the same file (its groups).
 //
 // Copy JWT (button, palette): runs `jwt.command` in `jwt.dir` and copies its standard
 // output; a line on standard error says whose token it is and goes in the toast. The task
 // (button, palette): a new agent tab (`task.argv`, default ["claude"]) with `task.task` as
 // its first message.
 //
-// Two copies run: the panel's head, and one in the status bar (props {view: "commands"}, 0 px
+// Two copies run: the drawer's head, and one in the status bar (props {view: "commands"}, 0 px
 // wide) that is always shown, since a hidden copy hears no commands. Only that one answers the
 // palette's commands, so one never runs twice while the panel is open, and it publishes
-// "project.spaces" ({space: {compose}}) for the tab bar.
+// "project.spaces" ({space: {compose}}) for the rail.
 import { View, div, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { exec, readTextFile, appHome, home, theme, notify, nextCommand, checking, run, spaces, props, shared, setShared } from "herdr";
 
 const FILE = "projects.json", SPACES = "project.spaces", COPIED_MS = 2000, READ_EVERY = 10_000;
@@ -131,17 +132,16 @@ export default class Project extends View {
 
   render() {
     if (this.commands) return div();
-    const t = theme(), space = activeSpace(), p = this.projects[space];
-    const card = h_flex().size_full().min_w(0).px(14).gap(6).items_center().rounded(10).bg(t.background).border_1().border_color(t.border).text_size(13).text_color(t.foreground);
-    if (!p) return card.child(div().min_w(0).truncate().text_color(t.muted).child(this.error ?? `No project set up for ${space ?? "this space"}`));
+    const t = theme(), shown = spaces().find((s) => s.active), space = shown?.name ?? null, p = this.projects[space];
     const copied = this.jwtState === "copied", busy = this.jwtState === "busy";
-    return card
-      .child(div().id("project-name").flex_1().min_w(0).truncate().font_semibold()
-        .when(Boolean(this.error), (e) => e.text_color(t.ansi3).tooltip(this.error))
-        .child(space))
-      .when(Boolean(p.jwt), (e) => e.child(this.button("project-jwt", copied ? "check" : "key", busy ? "Copying…" : copied ? "Copied" : "Copy JWT",
+    return h_flex().size_full().min_w(0).px(12).gap(6).items_center().bg(t.chrome).border_b(1).border_color(t.border).text_size(13).text_color(t.foreground)
+      .child(v_flex().id("project-name").flex_1().min_w(0)
+        .when(Boolean(this.error), (e) => e.tooltip(this.error))
+        .child(div().truncate().font_semibold().text_color(this.error ? t.ansi3 : t.foreground).child(space ?? "No space"))
+        .when(Boolean(shown?.branch), (e) => e.child(div().truncate().text_size(11).text_color(t.dim).child(shown.branch))))
+      .when(Boolean(p?.jwt), (e) => e.child(this.button("project-jwt", copied ? "check" : "key", busy ? "Copying…" : copied ? "Copied" : "Copy JWT",
         `Copy a JWT: runs ${p.jwt.command.join(" ")} in ${p.jwt.dir}`, (cx) => this.copyJwt(cx), t, copied)))
-      .when(Boolean(p.task), (e) => e.child(this.button("project-task", "sparkles", p.task.label,
+      .when(Boolean(p?.task), (e) => e.child(this.button("project-task", "sparkles", p.task.label,
         `${p.task.name}: opens a tab running ${p.task.argv.join(" ")} on "${p.task.task}" in ${p.task.dir}`, (cx) => this.runTask(cx), t)));
   }
 }

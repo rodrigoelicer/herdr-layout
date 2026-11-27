@@ -1,12 +1,12 @@
-// The Docker panel, under the project panel's head (the project mod): this computer's
-// containers grouped by compose project, the shown space's project first, each with its
-// state, published ports and memory, start / stop / restart, a shell, and its logs. Docker is
-// asked every few seconds while the panel is on screen.
+// The Docker panel, one of the right drawer's tools (the rail mod picks them), under the space's
+// head (the project mod): this computer's containers grouped by compose project, the shown
+// space's project first, each with its state, published ports and memory, start / stop /
+// restart, a shell, and its logs. Docker is asked every few seconds while the panel is on screen.
 //
 // A second copy sits in the status bar (props {view: "health"}, 0 px wide) and, while the
 // panel is off screen, reads the containers every HEALTH_EVERY to publish "docker.health":
 // each compose project's worst state and how many of its containers run, for the dot on the
-// project's button in the tab bar.
+// rail's Docker button.
 //
 // A compose project can be split further into named groups, read from projects.json in
 // Herdr's home (not tracked by this repo: project and service names are your own), under a
@@ -36,7 +36,7 @@ const CORE_WAIT = 90000;
 const IN_TAB = 'printf "$ %s\\n\\n" "$*"; "$@"; s=$?; echo; if [ $s -eq 0 ]; then echo Done.; else echo "Failed (exit $s)."; fi; printf "Press Enter to close this tab. "; read _';
 // Folded groups, as "<project>/<group>" keys.
 const FOLDED = "docker.folded";
-// Published for the tab bar: { "<compose project>": { state, up, total } }, state as STATES names it.
+// Published for the rail: { "<compose project>": { state, up, total } }, state as STATES names it.
 const HEALTH = "docker.health";
 // Colors and cursor moves programs write to a terminal mean nothing in a plain list.
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
@@ -48,10 +48,10 @@ const UNITS = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, KIB: 1024, MIB: 1024 ** 2, GIB:
 const bytes = (text) => { const m = /^([\d.]+)\s*([A-Za-z]+)$/.exec((text ?? "").trim()); return m ? Number(m[1]) * (UNITS[m[2].toUpperCase()] ?? 1) : 0; };
 const size = (n) => n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1024 ** 2))} MB`;
 
-// Whether the panel copy (the one with no view) is on screen: not in a hidden node, nor a
-// stack's other child.
+// Whether the panel copy (the one with no view) is on screen: not in a hidden or 0 px node (the
+// closed drawer, another tool picked), nor a stack's other child.
 function shown(node) {
-  if (!node || node.hidden) return false;
+  if (!node || node.hidden || node.size?.px === 0) return false;
   if (node.content?.mod === "docker" && !node.content.props?.view) return true;
   let children = node.children ?? [];
   if (node.type === "stack") {
@@ -121,7 +121,7 @@ function sections(list, config) {
 }
 
 // A container's state, most urgent first: crashed or unhealthy, on its way up (or paused),
-// running, stopped. The tab bar's dot reads the same names, so keep them in step.
+// running, stopped. The rail's dot reads the same names, so keep them in step.
 const STATES = ["failing", "starting", "running", "stopped"];
 function state(c) {
   if (c.state === "running") return c.health === "unhealthy" ? "failing" : c.health === "starting" ? "starting" : "running";
@@ -139,7 +139,7 @@ function worstState(list) {
 }
 const worst = (list, t) => t[COLORS[worstState(list)]];
 
-// Each compose project's state for the tab bar's dot, and how many of its containers run. Only
+// Each compose project's state for the rail's dot, and how many of its containers run. Only
 // groups in use (one of their containers runs) count: an old crash in a group nobody started
 // since would keep the dot red for days. Without groups the whole project is one group.
 function healthOf(containers, groups) {
@@ -533,7 +533,7 @@ export default class Docker extends View {
     const t = theme(), ready = this.state === "ready" && this.containers.length > 0;
     const running = this.containers.filter((c) => c.state === "running");
     const memory = this.memoryOf(running), rows = ready ? this.list(t) : [];
-    return v_flex().id("docker").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
+    return v_flex().id("docker").size_full().min_h(0).overflow_hidden().bg(t.chrome).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
         .child(div().font_semibold().child("Docker"))
         .when(ready, (e) => e.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child(`${running.length} of ${plural(this.containers.length, "container")} running`)))

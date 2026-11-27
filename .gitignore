@@ -28,8 +28,8 @@
 !/mods/graph-chip/
 !/mods/memory/
 !/mods/project/
+!/mods/rail/
 !/mods/resume-chats/
-!/mods/sidebar-tools/
 !/mods/tabs-graph/
 
 # Claude Code mods, loaded through CLAUDE_CODE_PLUGIN_DIRS (README).

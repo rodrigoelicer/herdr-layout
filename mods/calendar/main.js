@@ -1,13 +1,14 @@
 // Calendar: one day of meetings at a time from every calendar on this Mac (Google and
 // Outlook included, once their accounts are in System Settings > Internet Accounts), with
-// Join buttons, and a meeting's details when it is clicked. With props {view: "status"} it
-// draws nothing: a zero-width copy in the status bar that posts reminders (toast and sound)
-// before and as each meeting starts, answers `calendar.join` and publishes "calendar.alert" for
-// the tab bar's Calendar button. Only that copy does, so nothing fires twice; removing its
-// block from the layout stops all three.
+// Join buttons, and a meeting's details when it is clicked, in a popup over the status bar.
+// With props {view: "status"} it is the status bar's chip: the meeting on now and the next one
+// within ALERT, counting down, which opens that popup on today's meetings when clicked and
+// closes it when clicked again. That copy also posts reminders (toast and sound) before and as
+// each meeting starts and answers `calendar.join` and `calendar.open`. Only it does, so nothing
+// fires twice; removing its block from the layout stops all of it.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, TextView } from "gpui-base";
-import { theme, notify, nextCommand, shared, setShared, checking, props, exec, settings } from "herdr";
+import { theme, notify, nextCommand, setShared, checking, props, exec, settings, layout, run, openOverlay, closeOverlay } from "herdr";
 import {
   feed, reading, stale, loadFeed, read, readDay, readEvent, HelperMissing, openUrl, copy, PRIVACY, ACCOUNTS,
   hidden, visible, today, onDay, nowAndNext, alertOf, span, colorOf, service, ALERT,
@@ -19,6 +20,16 @@ import {
 const HEADS_UP = 10 * 60_000, LATE = 2 * 60_000;
 const SOUND = { soon: "Glass", start: "Hero" };
 const SOON = 10 * 60_000; // a meeting starting within this puts Join up front
+const URGENT = 5 * 60_000; // the chip's countdown turns amber from this before a meeting
+const LIST_WIDTH = 380, LIST_HEIGHT = 560;
+// The status bar block the chip sizes to fit its text (its own, in layouts/main-graph.json).
+const BLOCK = "status-calendar";
+// The open popup's overlay id, shared with the chip (another copy) so a second click closes it.
+// A press on the chip is also a press outside the popup, which closes it, possibly before the
+// chip hears the press: `closedAt` tells the chip that press closed the list, so it doesn't
+// open it again.
+const popup = globalThis[Symbol.for("herdr.calendarPopup.v1")] ??= { id: null, closedAt: 0 };
+const find = (node, id) => (node?.id === id ? node : (node?.children ?? []).reduce((found, child) => found ?? find(child, id), null));
 const NOTES_SHORT = 1500, GUESTS_SHORT = 12;
 const icon = (name) => `mods/calendar/${name}.svg`;
 const stop = (_e, cx) => cx.stop_propagation();
@@ -64,11 +75,17 @@ export default class Calendar extends View {
     this.offset = 0; this.extra = null; this.dayLoading = null;
     this.detail = null; this.notesOpen = false; this.guestsOpen = false; this.copied = null;
     this.reminded = new Map(Object.entries((this.status && store("reminded")) || {}));
-    this.alert = JSON.stringify(shared("calendar.alert") ?? null);
-    // A new copy already starts on today's list, so an earlier ask is done.
-    this.todaySeen = shared("calendar.today")?.at ?? null;
     if (checking()) return;
-    if (this.status) cx.spawn(async (cx) => { for (;;) { if ((await nextCommand()) === "join") this.join(); cx.notify(); } });
+    // Each popup is a new copy, so it always opens on today's meetings.
+    if (props()?.overlay) popup.id = props().overlay;
+    if (this.status) cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "join") this.join();
+        else if (command === "open" && !popup.id) this.openList();
+        cx.notify();
+      }
+    });
     this.tick(cx);
     cx.timer.every(15_000, (cx) => this.tick(cx));
   }
@@ -76,25 +93,21 @@ export default class Calendar extends View {
   tick(cx) {
     if (feed().at !== this.seen) this.reload(cx);
     if (stale() && !reading()) this.read(cx);
-    if (this.status) this.watch(Date.now());
+    if (this.status) this.remind(Date.now());
     cx.notify();
   }
 
-  watch(now) { this.remind(now); this.publish(now); }
-
-  publish(now) {
-    if (!this.data) return;
-    const alert = alertOf(this.data, now), text = JSON.stringify(alert);
-    if (text !== this.alert) { this.alert = text; setShared("calendar.alert", alert); }
+  close() {
+    if (popup.id === props()?.overlay) { popup.id = null; popup.closedAt = Date.now(); }
   }
 
-  // The tab bar's Calendar button sets "calendar.today" each time it opens the panel: back to
-  // today's list, from another day or a meeting's details.
-  todayAsked() {
-    const asked = shared("calendar.today");
-    if (!asked || asked.at === this.todaySeen) return;
-    this.todaySeen = asked.at;
-    this.offset = 0; this.detail = null;
+  // Above the last press on the chip, reaching left of it; centred when the chip was never
+  // pressed (a reminder's click opens it too).
+  openList() {
+    const p = this.pressedAt;
+    const height = p ? Math.max(260, Math.min(LIST_HEIGHT, p.y - 22)) : LIST_HEIGHT;
+    popup.id = openOverlay({ mod: "calendar", kind: p ? "popup" : "dialog", width: LIST_WIDTH, height, props: { height },
+      ...(p ? { at: { x: Math.max(8, p.x + 60 - LIST_WIDTH), y: Math.max(8, p.y - height - 14) } } : {}) });
   }
 
   read(cx, mode = "events", opts = {}) { cx.spawn(async () => { await read(mode, opts); }); }
@@ -107,7 +120,7 @@ export default class Calendar extends View {
       const data = await loadFeed();
       if (data) this.data = data;
       this.seen = at; this.loading = false;
-      if (this.status) this.watch(Date.now());
+      if (this.status) this.remind(Date.now());
       cx.notify();
     });
   }
@@ -131,7 +144,7 @@ export default class Calendar extends View {
         title: e.title,
         body: `${stage === "soon" ? `Starts in ${span(lead)}` : "Starting now"} (${e.startLabel} to ${e.endLabel})${e.link ? ". Click to join." : ""}`,
         level: "info", timeout: 120_000,
-        action: { name: e.link ? "calendar.join" : "tabs-graph.calendar" },
+        action: { name: e.link ? "calendar.join" : "calendar.open" },
       });
     }
     if (sound) chime(sound);
@@ -152,10 +165,46 @@ export default class Calendar extends View {
   render(cx) {
     if (feed().at !== this.seen) this.reload(cx);
     const t = theme();
-    if (this.status) { this.publish(Date.now()); return div(); }
-    this.todayAsked();
+    if (this.status) return this.statusChip(t);
     if (this.data?.status === "authorized") this.ensureDay(cx);
     return this.panel(t);
+  }
+
+  // The meeting on now (green, with the time left) and the next one starting within ALERT,
+  // whose countdown turns amber from URGENT; just "Calendar" when neither. Its block is resized
+  // to the chip's width, so the status bar has no gap beside it whatever the titles are.
+  statusChip(t) {
+    const now = Date.now(), alert = alertOf(this.data, now);
+    const current = alert?.current?.find((e) => e.start <= now && now < e.end) ?? null;
+    const next = alert?.next && alert.next.start > now ? alert.next : null;
+    const urgent = next && next.start - now <= URGENT;
+    const icon = (color) => svg("mods/calendar/calendar.svg").size(13).flex_none().text_color(color);
+    const title = (e) => div().min_w(0).max_w(170).truncate().text_color(t.foreground).child(e.title);
+    const open = Boolean(popup.id);
+    const tip = open ? "Close today's meetings" : "Today's meetings";
+    const chip = h_flex().id("cal-chip").flex_none().h(20).px(6).gap(6).items_center().rounded(5).cursor_pointer()
+      .bg(open ? t.selected : t.chrome).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(tip).accessibility_label(tip)
+      .on_size_change((size) => this.fit(size.width))
+      // A click carries no position; the press before it does, window-relative.
+      .on_mouse_down("left", (e) => { this.pressedAt = e.position; this.closing = open || Date.now() - popup.closedAt < 200; })
+      .on_click(() => { if (this.closing) { if (popup.id) closeOverlay(popup.id); } else this.openList(); });
+    if (!current && !next) return this.statusBar(t).child(chip.child(icon(t.muted)).child(div().child("Calendar")));
+    return this.statusBar(t).child(chip
+      .child(icon(current ? t.ansi2 : urgent ? t.ansi3 : t.muted))
+      .when(Boolean(current), (el) => el.child(title(current)).child(div().flex_none().text_color(t.ansi2).child(`${span(current.end - now)} left`)))
+      .when(Boolean(current && next), (el) => el.child(div().flex_none().text_color(t.dim).child("· Next")))
+      .when(Boolean(next), (el) => el.child(title(next)).child(div().flex_none().text_color(urgent ? t.ansi3 : t.muted).child(`in ${span(next.start - now)}`))));
+  }
+
+  statusBar(t) {
+    return h_flex().size_full().min_w(0).px(6).items_center().justify_end().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted);
+  }
+
+  // Changes the block only when the chip's width does: every resize is saved with the layout.
+  fit(width) {
+    const want = Math.ceil(width) + 12, have = find(layout(), BLOCK)?.size?.px;
+    if (have !== undefined && Math.abs(have - want) > 1) run("layout.resize", { id: BLOCK, px: want });
   }
 
   // ---- The shown day ----
@@ -258,7 +307,7 @@ export default class Calendar extends View {
   eventRow(e, day, now, color, calendars, t) {
     const past = e.end <= now, live = !e.canceled && !e.allDay;
     const on = live && e.start <= now && now < e.end, lead = e.start - now, soon = live && lead > 0 && lead <= SOON;
-    // On now in green, starting within ALERT in amber: the tab bar button's colours.
+    // On now in green, starting within ALERT in amber.
     const state = on ? [t.ansi2, `Now, ${span(e.end - now)} left`] : live && lead > 0 && lead <= ALERT ? [t.ansi3, `Starts in ${span(lead)}`] : null;
     const mark = this.answerMark(e, `cal-answer-${day.start}-${e.id}`, t);
     const place = e.location && !/^https?:\/\//i.test(e.location) && !/^microsoft teams meeting$/i.test(e.location) ? e.location : null;
@@ -435,7 +484,9 @@ export default class Calendar extends View {
           this.read(cx, "events", { refresh: true });
           if (this.extra) this.extra.at = 0;
         }, t, false, Boolean(busy))));
-    const root = v_flex().id("calendar").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border)
+    // A popup is as tall as its content, which would leave the list (which fills what is left)
+    // no room at all: it is given the height the popup was opened with.
+    const root = v_flex().id("calendar").w_full().h(props()?.height ?? LIST_HEIGHT).min_h(0).overflow_hidden().bg(t.background)
       .text_color(t.foreground).text_size(13).child(header);
 
     if (busy?.mode === "authorize") return root.child(this.empty(t, "Waiting for your answer", "macOS is asking whether Herdr Calendar may read your calendars."));
