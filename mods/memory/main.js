@@ -1,12 +1,12 @@
 // Memory: how hard macOS is pressed for memory, and what is using it. With props
 // {view: "status"} it is the status bar's chip (pressure as a colored dot, the share in
-// use, swap once it is sizable), which opens the full list when clicked and warns once
-// when pressure turns critical. Without props it is that list: apps summed over their
-// processes, developer processes (test runners, dev servers, agents) one by one, each
-// of yours with a Stop button.
+// use, swap once it is sizable), which opens the full list when clicked and closes it when
+// clicked again, and warns once when pressure turns critical. Without props it is that list:
+// apps summed over their processes, developer processes (test runners, dev servers, agents)
+// one by one, each of yours with a Stop button.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
-import { exec, theme, window, props, openOverlay, notify, checking } from "herdr";
+import { exec, theme, window, props, openOverlay, closeOverlay, notify, checking } from "herdr";
 
 const STATUS_EVERY = 5000, LIST_EVERY = 4000, TOP = 60;
 const LIST_WIDTH = 440, LIST_HEIGHT = 500;
@@ -15,6 +15,11 @@ const PRESSURE = { 1: "Normal", 2: "Warning", 4: "Critical" };
 const GB = 1024 ** 3, MB = 1024 ** 2;
 const size = (bytes) => bytes >= GB ? `${(bytes / GB).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / MB))} MB`;
 const UNIT = { B: 1, K: 1024, M: MB, G: GB };
+// The open list's overlay id, shared with the chip (another copy) so a second click closes it.
+// A press on the chip is also a press outside the popup, which closes it, possibly before the
+// chip hears the press: `closedAt` tells the chip that press closed the list, so it doesn't
+// open it again.
+const popup = globalThis[Symbol.for("herdr.memoryPopup.v1")] ??= { id: null, closedAt: 0 };
 
 async function readPressure() {
   const r = await exec("sysctl", ["-n", "kern.memorystatus_vm_pressure_level", "kern.memorystatus_level", "hw.memsize", "vm.swapusage"], { timeout: 5000 });
@@ -98,8 +103,13 @@ export default class Memory extends View {
     this.pressure = null; this.rows = null; this.error = null; this.reading = false;
     this.confirm = null; this.stopped = new Map(); this.uid = null; this.warned = false;
     if (checking()) return;
+    if (props()?.overlay) popup.id = props().overlay;
     this.tick(cx);
     cx.timer.every(this.status ? STATUS_EVERY : LIST_EVERY, (cx) => this.tick(cx));
+  }
+
+  close() {
+    if (popup.id === props()?.overlay) { popup.id = null; popup.closedAt = Date.now(); }
   }
 
   // The chip reads three times less often while the window is in the background.
@@ -150,11 +160,12 @@ export default class Memory extends View {
       // A popup opens with its top-left corner at `at`, so at the pointer it would hang
       // below the window from down here: it opens above the press, reaching left of it.
       // (A click carries no position; the press before it does, window-relative.)
-      .on_mouse_down("left", (e) => { this.pressedAt = e.position; })
+      .on_mouse_down("left", (e) => { this.pressedAt = e.position; this.closing = Boolean(popup.id) || Date.now() - popup.closedAt < 200; })
       .on_click(() => {
+        if (this.closing) { if (popup.id) closeOverlay(popup.id); return; }
         const p = this.pressedAt ?? { x: LIST_WIDTH, y: LIST_HEIGHT + 24 };
         const height = Math.max(240, Math.min(LIST_HEIGHT, p.y - 22));
-        openOverlay({ mod: "memory", kind: "popup", width: LIST_WIDTH, height, props: { height },
+        popup.id = openOverlay({ mod: "memory", kind: "popup", width: LIST_WIDTH, height, props: { height },
           at: { x: Math.max(8, p.x + 60 - LIST_WIDTH), y: Math.max(8, p.y - height - 14) } });
       })
       .child(div().size(7).flex_none().rounded(4).bg(this.tone(t)))

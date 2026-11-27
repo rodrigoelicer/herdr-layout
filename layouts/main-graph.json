@@ -312,7 +312,7 @@
               "content": {
                 "mod": "project",
                 "props": {
-                  "view": "keys"
+                  "view": "commands"
                 }
               },
               "size": {

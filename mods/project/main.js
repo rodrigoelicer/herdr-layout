@@ -1,6 +1,6 @@
 // A space's project: the head of its panel (the space's name, Copy JWT, its agent task) over
-// the Docker panel, and the keys for both. Projects come from projects.json in Herdr's home, a
-// local file the repository ignores (it names your projects), keyed by space name:
+// the Docker panel, and the palette commands for both. Projects come from projects.json in
+// Herdr's home, a local file the repository ignores (it names your projects), keyed by space name:
 //   { "my-app": {
 //       "jwt": { "dir": "~/code/my-app", "command": ["just", "local", "token"] },
 //       "task": { "label": "Update", "name": "Weekly update", "dir": "~/code/my-app", "task": "/weekly-update" },
@@ -8,18 +8,18 @@
 // Every part is optional. The tab bar (tabs-graph) shows a button for the shown space's project
 // that opens the panel; the Docker panel reads "docker" from the same file (its groups).
 //
-// Copy JWT (Cmd-Shift-J, palette): runs `jwt.command` in `jwt.dir` and copies its standard
+// Copy JWT (button, palette): runs `jwt.command` in `jwt.dir` and copies its standard
 // output; a line on standard error says whose token it is and goes in the toast. The task
-// (Cmd-Shift-U, palette): a new agent tab (`task.argv`, default ["claude"]) with `task.task` as
+// (button, palette): a new agent tab (`task.argv`, default ["claude"]) with `task.task` as
 // its first message.
 //
-// Two copies run: the panel's head, and one in the status bar (props {view: "keys"}, 0 px wide)
-// that is always shown, since a hidden copy hears no commands. Only that one answers the keys,
-// so a key never runs twice while the panel is open, and it publishes "project.spaces"
-// ({space: {compose}}) for the tab bar.
+// Two copies run: the panel's head, and one in the status bar (props {view: "commands"}, 0 px
+// wide) that is always shown, since a hidden copy hears no commands. Only that one answers the
+// palette's commands, so one never runs twice while the panel is open, and it publishes
+// "project.spaces" ({space: {compose}}) for the tab bar.
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { exec, readTextFile, appHome, home, theme, notify, nextCommand, checking, run, spaces, props, shared, setShared, keys } from "herdr";
+import { exec, readTextFile, appHome, home, theme, notify, nextCommand, checking, run, spaces, props, shared, setShared } from "herdr";
 
 const FILE = "projects.json", SPACES = "project.spaces", COPIED_MS = 2000, READ_EVERY = 10_000;
 
@@ -27,8 +27,6 @@ const activeSpace = () => spaces().find((s) => s.active)?.name ?? null;
 const expand = (dir) => dir.replace(/^~(?=$|\/)/, home());
 const str = (v) => typeof v === "string" && v.trim() !== "";
 const strs = (v) => Array.isArray(v) && v.length > 0 && v.every(str);
-// The key keys.json binds to a command, for a tooltip: " (cmd-shift-j)", or "".
-const hint = (action) => { const k = keys().find((b) => b.action === action)?.keys?.trim(); return k ? ` (${k})` : ""; };
 
 // One project's parts, each null when missing or malformed.
 function parseProject(p) {
@@ -42,12 +40,12 @@ function parseProject(p) {
 
 export default class Project extends View {
   init(_props, cx) {
-    this.keys = props()?.view === "keys";
+    this.commands = props()?.view === "commands";
     this.projects = {}; this.error = null; this.jwtState = "idle"; // idle | busy | copied
     if (checking()) return;
     this.load(cx);
     cx.timer.every(READ_EVERY, (cx) => this.load(cx));
-    if (this.keys) cx.spawn(async (cx) => {
+    if (this.commands) cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "jwt") this.copyJwt(cx);
@@ -58,7 +56,7 @@ export default class Project extends View {
 
   load(cx) { cx.spawn(async (cx) => { await this.read(); cx.notify(); }); }
 
-  // A broken file keeps the projects last read, and the keys copy says once what is wrong.
+  // A broken file keeps the projects last read, and the commands copy says once what is wrong.
   async read() {
     let text = null;
     try { text = await readTextFile(`${appHome()}/${FILE}`); } catch { text = null; }
@@ -68,7 +66,7 @@ export default class Project extends View {
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("expected an object keyed by space name");
       this.projects = Object.fromEntries(Object.entries(raw).map(([space, p]) => [space, parseProject(p)]));
     } catch (e) { error = `${FILE}: ${e?.message ?? e}`; }
-    if (!this.keys) { this.error = error; return; }
+    if (!this.commands) { this.error = error; return; }
     if (error && error !== this.error) notify({ title: "Projects", body: error, level: "warning" });
     this.error = error;
     const published = Object.fromEntries(Object.entries(this.projects).map(([space, p]) => [space, { compose: p.compose }]));
@@ -132,7 +130,7 @@ export default class Project extends View {
   }
 
   render() {
-    if (this.keys) return div();
+    if (this.commands) return div();
     const t = theme(), space = activeSpace(), p = this.projects[space];
     const card = h_flex().size_full().min_w(0).px(14).gap(6).items_center().rounded(10).bg(t.background).border_1().border_color(t.border).text_size(13).text_color(t.foreground);
     if (!p) return card.child(div().min_w(0).truncate().text_color(t.muted).child(this.error ?? `No project set up for ${space ?? "this space"}`));
@@ -142,8 +140,8 @@ export default class Project extends View {
         .when(Boolean(this.error), (e) => e.text_color(t.ansi3).tooltip(this.error))
         .child(space))
       .when(Boolean(p.jwt), (e) => e.child(this.button("project-jwt", copied ? "check" : "key", busy ? "Copying…" : copied ? "Copied" : "Copy JWT",
-        `Copy a JWT${hint("project.jwt")}: runs ${p.jwt.command.join(" ")} in ${p.jwt.dir}`, (cx) => this.copyJwt(cx), t, copied)))
+        `Copy a JWT: runs ${p.jwt.command.join(" ")} in ${p.jwt.dir}`, (cx) => this.copyJwt(cx), t, copied)))
       .when(Boolean(p.task), (e) => e.child(this.button("project-task", "sparkles", p.task.label,
-        `${p.task.name}${hint("project.task")}: opens a tab running ${p.task.argv.join(" ")} on "${p.task.task}" in ${p.task.dir}`, (cx) => this.runTask(cx), t)));
+        `${p.task.name}: opens a tab running ${p.task.argv.join(" ")} on "${p.task.task}" in ${p.task.dir}`, (cx) => this.runTask(cx), t)));
   }
 }
