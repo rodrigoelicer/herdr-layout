@@ -74,7 +74,9 @@ export default class Tabs extends View {
     const root = layout(), px = (id) => find(root, id)?.size?.px;
     const on = px("drawer") > 0 && px("drawer-calendar") !== 0;
     const urgent = Boolean(next) && next.start - now <= URGENT;
-    const part = (id, e, color, when, first, filled) => h_flex().id(id).h_full().px(8).gap(6).items_center().min_w(0)
+    // Each part is rounded itself, one pixel less than the frame around it: the frame's
+    // overflow_hidden clips to a square, so a fill or hover would show square corners.
+    const part = (id, e, color, when, first, filled) => h_flex().id(id).h_full().px(8).gap(6).items_center().min_w(0).rounded(6)
       .when(filled, (el) => el.bg(t.ansi3)).hover((s) => s.bg(filled ? t.ansi3 : t.hover))
       .tooltip(on ? "Close the calendar" : "Show today's meetings")
       .on_mouse_down("left", stop).on_click(() => run(on ? "rail.toggle" : "rail.calendar"))
