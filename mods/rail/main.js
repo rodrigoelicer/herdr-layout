@@ -3,7 +3,7 @@
 // drawer beside the rail on that tool; pressing the open one closes the drawer. Changes counts
 // the changed files ("git-changes.count"), Docker's dot is its compose project's worst state
 // ("docker.health") and Calendar shows a meeting on now (a green dot) and the minutes to the next
-// one within 30 ("calendar.alert", amber from URGENT), so all three read with the drawer closed.
+// one within 30 in amber ("calendar.alert"), so all three read with the drawer closed.
 //
 // The drawer is a column ("drawer" in the layout) with one block per tool: the picked one fills
 // it and the others are at 0 px, as is the whole drawer
@@ -15,7 +15,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { layout, run, theme, nextCommand, checking, shared, spaces } from "herdr";
 
-const DRAWER = "drawer", WIDTH = 368, URGENT = 5 * 60_000;
+const DRAWER = "drawer", WIDTH = 368;
 const TOOLS = [
   { id: "drawer-files", command: "files", label: "Files", icon: "mods/files-edit/folder.svg" },
   { id: "drawer-changes", command: "changes", label: "Changes", icon: "mods/git-changes/changes.svg" },
@@ -132,12 +132,9 @@ export default class Rail extends View {
           .bg(dot).border_2().border_color(active ? t.selected : t.chrome)))
         .when(tool.command === "calendar" && Boolean(meeting), (e) => e.child(div().absolute().bottom(4).right(4).size(9).rounded(5)
           .bg(t.ansi2).border_2().border_color(active ? t.selected : t.chrome)))
-        .when(tool.command === "calendar" && Boolean(next), (e) => {
-          const urgent = next.start - now <= URGENT, mins = Math.max(1, Math.round((next.start - now) / 60_000));
-          return e.child(div().absolute().top(0).right(-2).min_w(15).h(14).px(3).flex().items_center().justify_center().rounded(7)
-            .bg(urgent ? t.ansi3 : t.raised).border_1().border_color(urgent ? t.ansi3 : t.border)
-            .text_size(9.5).font_semibold().text_color(urgent ? t.background : t.foreground).child(`${mins}m`));
-        });
+        .when(tool.command === "calendar" && Boolean(next), (e) => e.child(div().absolute().top(0).right(-2).min_w(15).h(14).px(3)
+          .flex().items_center().justify_center().rounded(7).bg(t.ansi3)
+          .text_size(9.5).font_semibold().text_color(t.background).child(`${Math.max(1, Math.round((next.start - now) / 60_000))}m`)));
     };
     return v_flex().size_full().pt(8).gap(6).items_center().bg(t.chrome).children(offered(space).map(button));
   }
