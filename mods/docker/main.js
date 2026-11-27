@@ -20,11 +20,15 @@
 // A compose container starts through `docker compose up --no-build --no-recreate`, never a
 // bare `docker start`, so its depends_on order and conditions hold (an API starts only once
 // its database is healthy) and containers are reused as they were created. Update runs
-// `docker compose up --build` in a tab, which also creates missing containers and rebuilds
-// and recreates changed ones.
+// `docker compose up --build` in a tab opened behind the shown one, which also creates
+// missing containers and rebuilds and recreates changed ones; the group's header follows it.
+//
+// While a start, stop or restart runs, the header of the group it was pressed on (or the
+// container's row) shows it, with a spinner and the seconds it has taken, in place of the
+// buttons, and then what came of it for a few seconds.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { appHome, exec, layout, props, readTextFile, run, setShared, shared, spaces, theme, settings, window } from "herdr";
+import { appHome, exec, layout, panes, props, readTextFile, run, setShared, shared, spaces, theme, settings, window } from "herdr";
 
 const FORMAT = ["{{.ID}}", "{{.Names}}", "{{.State}}", "{{.Status}}", "{{.Ports}}",
   '{{.Label "com.docker.compose.project"}}', '{{.Label "com.docker.compose.service"}}', "{{.Image}}",
@@ -32,8 +36,16 @@ const FORMAT = ["{{.ID}}", "{{.Names}}", "{{.State}}", "{{.Status}}", "{{.Ports}
 const PS_EVERY = 3000, STATS_EVERY = 10000, LOGS_EVERY = 2000, LOG_LINES = 500, HEALTH_EVERY = 10000;
 // How long a start waits for its project's core containers to be up before giving up.
 const CORE_WAIT = 90000;
-// Runs a command in a tab and keeps its output on screen after it ends.
-const IN_TAB = 'printf "$ %s\\n\\n" "$*"; "$@"; s=$?; echo; if [ $s -eq 0 ]; then echo Done.; else echo "Failed (exit $s)."; fi; printf "Press Enter to close this tab. "; read _';
+// Runs a command in a tab and keeps its output on screen after it ends. The terminal's title
+// says where it is ("docker update: running", "... done", "... failed <exit code>"), which is
+// how the panel follows a build (buildOf).
+const IN_TAB = 't() { printf "\\033]0;docker update: %s\\007" "$1"; }; t running; printf "$ %s\\n\\n" "$*"; "$@"; s=$?; echo; if [ $s -eq 0 ]; then t done; echo Done.; else t "failed $s"; echo "Failed (exit $s)."; fi; printf "Press Enter to close this tab. "; read _';
+// How long a finished start, stop or restart says how it went.
+const OUTCOME_MS = 4000;
+const SPINNER = "mods/workspace-chrome/spinner.svg";
+const DOING = { start: "Starting", stop: "Stopping", restart: "Restarting" };
+const DONE = { start: "Started", stop: "Stopped", restart: "Restarted" };
+const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 // Folded groups, as "<project>/<group>" keys.
 const FOLDED = "docker.folded";
 // Published for the rail: { "<compose project>": { state, up, total } }, state as STATES names it.
@@ -158,6 +170,9 @@ const ownProject = () => shared("project.spaces")?.[spaces().find((s) => s.activ
 export default class Docker extends View {
   init(_props, cx) {
     this.containers = []; this.state = "loading"; this.error = null; this.note = null;
+    // busy: container id → { verb, at }. outcomes: where an action was pressed → { ok, verb }.
+    // opening: the Update tabs being opened (their names), and buildAt when each was.
+    this.outcomes = new Map(); this.opening = new Set(); this.buildAt = new Map();
     this.stats = new Map(); this.busy = new Map(); this.reading = {}; this.at = { ps: 0, stats: 0, logs: 0 };
     this.selected = null; this.logLines = []; this.logText = null; this.logsLongest = 0;
     this.logScroll = VirtualListScrollHandle.new();
@@ -171,6 +186,8 @@ export default class Docker extends View {
   tick(cx) {
     if (!shown(layout())) return;
     const now = Date.now(), slow = window()?.active === false ? 5 : 1;
+    // The seconds an action or a build has taken count up on screen.
+    if (this.busy.size || this.opening.size || panes().some((p) => p.title?.startsWith("docker update: running"))) cx.notify();
     if (now - this.at.ps >= PS_EVERY * slow) this.readContainers(cx);
     if (this.state === "ready" && now - this.at.stats >= STATS_EVERY * slow) this.readStats(cx);
     if (this.selected && now - this.at.logs >= LOGS_EVERY * slow) this.readLogs(cx);
@@ -261,26 +278,36 @@ export default class Docker extends View {
   // Starts, stops or restarts one or more containers, then reads the list again. `core`
   // comes up first, and the rest only once it is. Core containers another click is already
   // starting are waited on too, so a second start can't run ahead of the first one's core.
-  act(list, verb, cx, core = []) {
+  // `origin` is where it was pressed (a group's key or a container's id): it shows the outcome.
+  act(list, verb, cx, core = [], origin = null) {
     const coreIds = new Set(core.map((c) => c.id));
     const todo = list.filter((c) => !this.busy.has(c.id) && !coreIds.has(c.id));
     if (!todo.length && core.every((c) => this.busy.has(c.id))) return;
-    const mine = [...core, ...todo].filter((c) => !this.busy.has(c.id));
-    for (const c of mine) this.busy.set(c.id, verb);
+    const mine = [...core, ...todo].filter((c) => !this.busy.has(c.id)), at = Date.now();
+    for (const c of mine) this.busy.set(c.id, { verb, at });
     this.note = null;
+    if (origin) this.outcomes.delete(origin);
+    let ok = false;
     cx.spawn(async (cx) => {
       try {
         if (core.length && !(await this.start(core, true))) {
           this.note = `${this.coreName(core[0].project)} isn't up, so the rest wasn't started. ${this.note}`;
           return;
         }
-        if (!todo.length) return;
-        if (verb === "start") { await this.start(todo, false); return; }
-        const r = await exec("docker", [verb, ...todo.map((c) => c.id)], { timeout: 180000 });
-        if (r.code !== 0) this.note = (r.stderr || `docker ${verb} failed`).trim();
+        if (todo.length && verb === "start") { ok = await this.start(todo, false); return; }
+        if (todo.length) {
+          const r = await exec("docker", [verb, ...todo.map((c) => c.id)], { timeout: 180000 });
+          if (r.code !== 0) { this.note = (r.stderr || `docker ${verb} failed`).trim(); return; }
+        }
+        ok = true;
       } catch (e) { this.note = String(e?.message ?? e); }
       finally {
         for (const c of mine) this.busy.delete(c.id);
+        if (origin) {
+          const outcome = { ok, verb };
+          this.outcomes.set(origin, outcome);
+          cx.timer.after(OUTCOME_MS, (cx) => { if (this.outcomes.get(origin) === outcome) { this.outcomes.delete(origin); cx.notify(); } });
+        }
         this.at.ps = 0; this.at.stats = 0; this.readContainers(cx); cx.notify();
       }
     });
@@ -333,14 +360,16 @@ export default class Docker extends View {
     return `${label} (${this.coreName(project)} first)`;
   }
 
-  // `docker compose up -d --build -V` in a new tab, as the project's own `up` recipes run it,
-  // for some of its services (every one when `services` is null). Names compose doesn't know
-  // (an orphan container's) are left out.
+  // `docker compose up -d --build -V` in a new tab behind the shown one, as the project's own
+  // `up` recipes run it, for some of its services (every one when `services` is null). Names
+  // compose doesn't know (an orphan container's) are left out. The tab is named
+  // "<label> update", which is how buildOf finds it.
   update(project, services, label, cx) {
     const c = this.containers.find((x) => x.project === project && composeOf(x));
     if (!c) { this.note = `No container of ${project} says where its compose file is.`; cx.notify(); return; }
-    const base = composeOf(c);
+    const base = composeOf(c), name = `${label} update`;
     this.note = null;
+    this.opening.add(name);
     cx.spawn(async (cx) => {
       try {
         let names = [];
@@ -349,10 +378,62 @@ export default class Docker extends View {
           names = [...new Set(services)].filter((s) => known.has(s));
           if (!names.length) { this.note = `The compose file has none of ${label}'s services.`; return; }
         }
-        run("tab.new", { name: `${label} update`, folder: c.dir, argv: ["sh", "-c", IN_TAB, "update", "docker", ...base, "up", "-d", "--build", "-V", ...names] });
+        run("tab.new", { name, folder: c.dir, focus: false, argv: ["sh", "-c", IN_TAB, "update", "docker", ...base, "up", "-d", "--build", "-V", ...names] });
+        this.buildAt.set(name, Date.now());
       } catch (e) { this.note = String(e?.message ?? e); }
-      finally { cx.notify(); }
+      finally { this.opening.delete(name); cx.notify(); }
     });
+    cx.notify();
+  }
+
+  // The newest Update tab for `label` and where its build is, from the title its script sets:
+  // { tab, state: "running" | "done" | "failed", code, at }, or null when no such tab is open.
+  buildOf(label) {
+    const name = `${label} update`;
+    const tab = spaces().flatMap((s) => s.tabs ?? []).filter((x) => x.name === name).pop();
+    if (!tab) return null;
+    const m = /^docker update: (done|failed (\d+))/.exec(panes().find((p) => p.tab === tab.id)?.title ?? "");
+    return { tab: tab.id, state: m ? (m[2] ? "failed" : "done") : "running", code: m?.[2] ?? null, at: this.buildAt.get(name) ?? null };
+  }
+
+  // What a group's header (or a row) says in place of, or beside, its buttons: an action
+  // running on `list` (with the core group first, when that's what it waits on), the Update
+  // tab being opened or building, how the last action pressed at `origin` went, or how the
+  // last build went. `blocking` is true while something runs: the buttons stay hidden.
+  statusOf(origin, list, label, project, isCore, t) {
+    const now = Date.now(), busy = list.map((c) => this.busy.get(c.id)).filter(Boolean);
+    if (busy.length) {
+      const since = Math.min(...busy.map((b) => b.at)), verb = busy[0].verb;
+      const core = new Set((this.groups[project] ?? []).filter((g) => g.core).flatMap((g) => g.services));
+      const coreFirst = verb === "start" && !isCore && this.containers.some((c) => c.project === project && core.has(c.service) && this.busy.has(c.id))
+        && !list.every((c) => core.has(c.service));
+      return { blocking: true, pill: this.pill(`dk-busy-${origin}`, { spin: true, color: t.muted,
+        text: `${DOING[verb]}${coreFirst ? ` ${this.coreName(project)} first` : ""}… ${clock(now - since)}` }, t) };
+    }
+    const name = label ? `${label} update` : null, build = label ? this.buildOf(label) : null;
+    const open = (id) => () => run("tab.select", { id });
+    if (name && this.opening.has(name)) return { blocking: true, pill: this.pill(`dk-build-${origin}`, { spin: true, color: t.muted, text: "Opening build…" }, t) };
+    if (build?.state === "running") return { blocking: true, pill: this.pill(`dk-build-${origin}`, { spin: true, color: t.ansi3,
+      text: `Building${build.at ? ` ${clock(now - build.at)}` : "…"}`, tip: "Building in a tab of its own: click to see it", action: open(build.tab) }, t) };
+    const outcome = this.outcomes.get(origin);
+    if (outcome) return { blocking: false, pill: this.pill(`dk-done-${origin}`, outcome.ok
+      ? { glyph: "check", color: t.ansi2, text: DONE[outcome.verb] }
+      : { glyph: "x", color: t.ansi1, text: "Failed", tip: this.note ?? undefined }, t) };
+    if (build) return { blocking: false, pill: this.pill(`dk-build-${origin}`, build.state === "done"
+      ? { glyph: "check", color: t.ansi2, text: "Built", tip: "Built: click to see its tab (Enter there closes it)", action: open(build.tab) }
+      : { glyph: "x", color: t.ansi1, text: "Build failed", tip: `The build exited ${build.code}: click to see why`, action: open(build.tab) }, t) };
+    return null;
+  }
+
+  pill(id, { spin = false, glyph = null, color, text, tip, action }, t) {
+    return h_flex().id(id).h(22).px(7).gap(5).flex_none().items_center().rounded(6).bg(t.raised).text_size(11).text_color(color)
+      .when(Boolean(tip), (e) => e.tooltip(tip))
+      .when(Boolean(action), (e) => e.cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); action(); }))
+      .when(spin, (e) => e.child(svg(SPINNER).size(11).flex_none().text_color(color).spin(900)))
+      .when(Boolean(glyph), (e) => e.child(svg(icon(glyph)).size(11).flex_none().text_color(color)))
+      .child(div().flex_none().child(text));
   }
 
   // A group's services for Update, with the project's core services that aren't running in
@@ -391,13 +472,15 @@ export default class Docker extends View {
   iconButton(id, glyph, label, action, t) {
     return div().id(id).tooltip(label).accessibility_label(label).size(24).flex_none().flex().items_center().justify_center().rounded(5)
       .cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.selected).text_color(t.foreground))
+      .active((s) => s.bg(t.border).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); action(cx); })
       .child(svg(icon(glyph)).size(13));
   }
 
   row(c, t, indent = 0) {
-    const busy = this.busy.get(c.id), running = c.state === "running", mem = running ? this.stats.get(c.id) : null;
+    const running = c.state === "running", mem = running ? this.stats.get(c.id) : null;
+    const status = this.statusOf(c.id, [c], null, c.project, false, t), blocked = Boolean(status?.blocking);
     // Health and memory first: on a narrow panel the uptime is what gets cut.
     const detail = running ? [c.health, mem ? size(mem) : null, c.status.replace(/\s*\(.*\)$/, "")].filter(Boolean).join(" · ") : c.status;
     return h_flex().id(`dk-${c.id}`).h(40).flex_none().pl(10 + indent).pr(4).gap(10).items_center().rounded(7).cursor_pointer()
@@ -412,14 +495,14 @@ export default class Docker extends View {
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_click((_e, cx) => { cx.stop_propagation(); this.browse(p); }).child(`:${p}`))))
         .child(div().min_w(0).truncate().text_size(11).text_color(t.dim).child(detail)))
-      .when(Boolean(busy), (e) => e.child(div().flex_none().pr(6).text_size(11).text_color(t.muted).child(`${busy === "stop" ? "Stopping" : busy === "start" ? "Starting" : "Restarting"}…`)))
-      .when(!busy && running, (e) => e
+      .when(Boolean(status), (e) => e.child(status.pill))
+      .when(!blocked && running, (e) => e
         .child(this.iconButton(`dk-shell-${c.id}`, "terminal", "Open a shell in a new tab", () => this.shell(c), t))
-        .child(this.iconButton(`dk-restart-${c.id}`, "restart", "Restart", (cx) => this.act([c], "restart", cx), t))
-        .child(this.iconButton(`dk-stop-${c.id}`, "stop", "Stop", (cx) => this.act([c], "stop", cx), t)))
-      .when(!busy && !running, (e) => {
+        .child(this.iconButton(`dk-restart-${c.id}`, "restart", "Restart", (cx) => this.act([c], "restart", cx, [], c.id), t))
+        .child(this.iconButton(`dk-stop-${c.id}`, "stop", "Stop", (cx) => this.act([c], "stop", cx, [], c.id), t)))
+      .when(!blocked && !running, (e) => {
         const core = this.coreDown(c.project, [c]);
-        return e.child(this.iconButton(`dk-start-${c.id}`, "play", this.startLabel(c.project, "Start", core), (cx) => this.act([c], "start", cx, core), t));
+        return e.child(this.iconButton(`dk-start-${c.id}`, "play", this.startLabel(c.project, "Start", core), (cx) => this.act([c], "start", cx, core, c.id), t));
       });
   }
 
@@ -427,22 +510,25 @@ export default class Docker extends View {
 
   groupHeader(name, list, t) {
     const up = list.filter((c) => c.state === "running"), down = list.filter((c) => c.state !== "running"), key = name || "other";
-    const core = name ? this.coreDown(name, []) : [];
+    const core = name ? this.coreDown(name, []) : [], origin = `all-${key}`;
+    const status = this.statusOf(origin, list, name || null, name, false, t), blocked = Boolean(status?.blocking);
     return h_flex().h(30).flex_none().px(8).pt(4).gap(6).items_center().text_size(11.5).text_color(t.muted)
       .child(div().min_w(0).truncate().font_semibold().child(name || "Other containers"))
       .child(this.count(up, list, t))
       .child(div().flex_1())
-      .when(Boolean(name), (e) => e.child(this.iconButton(`dk-update-all-${key}`, "hammer", "Update all: create what's missing, rebuild and recreate what changed (docker compose up --build, in a new tab)", (cx) => this.update(name, null, name, cx), t)))
-      .when(down.length > 0, (e) => e.child(this.iconButton(`dk-start-all-${key}`, "play", this.startLabel(name, "Start all", core), (cx) => this.act(down, "start", cx, core), t)))
-      .when(up.length > 0, (e) => e
-        .child(this.iconButton(`dk-restart-all-${key}`, "restart", "Restart all running", (cx) => this.act(up, "restart", cx), t))
-        .child(this.iconButton(`dk-stop-all-${key}`, "stop", "Stop all", (cx) => this.act(up, "stop", cx), t)));
+      .when(Boolean(status), (e) => e.child(status.pill))
+      .when(Boolean(name) && !blocked, (e) => e.child(this.iconButton(`dk-update-all-${key}`, "hammer", "Update all: create what's missing, rebuild and recreate what changed (docker compose up --build, in a tab behind this one)", (cx) => this.update(name, null, name, cx), t)))
+      .when(down.length > 0 && !blocked, (e) => e.child(this.iconButton(`dk-start-all-${key}`, "play", this.startLabel(name, "Start all", core), (cx) => this.act(down, "start", cx, core, origin), t)))
+      .when(up.length > 0 && !blocked, (e) => e
+        .child(this.iconButton(`dk-restart-all-${key}`, "restart", "Restart all running", (cx) => this.act(up, "restart", cx, [], origin), t))
+        .child(this.iconButton(`dk-stop-all-${key}`, "stop", "Stop all", (cx) => this.act(up, "stop", cx, [], origin), t)));
   }
 
   // One group of a project, folded from its header.
   sectionHeader(project, s, key, open, t) {
     const up = s.list.filter((c) => c.state === "running"), down = s.list.filter((c) => c.state !== "running"), memory = this.memoryOf(s.list);
-    const core = s.core ? [] : this.coreDown(project, down);
+    const core = s.core ? [] : this.coreDown(project, down), origin = `sec-${key}`;
+    const status = this.statusOf(origin, s.list, s.name, project, s.core, t), blocked = Boolean(status?.blocking);
     return h_flex().id(`dk-sec-${key}`).h(28).flex_none().pl(8).pr(4).gap(6).items_center().rounded(6).cursor_pointer()
       .text_size(12).text_color(t.muted).hover((st) => st.bg(t.hover))
       .on_click(() => this.toggle(key))
@@ -454,11 +540,12 @@ export default class Docker extends View {
       .child(this.count(up, s.list, t))
       .child(div().flex_1())
       .when(memory > 0, (e) => e.child(div().id(`dk-sec-mem-${key}`).tooltip("Memory this group's running containers use").flex_none().pr(2).text_size(10.5).text_color(t.dim).child(size(memory))))
-      .child(this.iconButton(`dk-update-sec-${key}`, "hammer", `Update: create what's missing, rebuild and recreate what changed (docker compose up --build, in a new tab)${!s.core && this.updateServices(project, s).length > s.services.length ? ", with what's stopped of the core group" : ""}`, (cx) => this.update(project, this.updateServices(project, s), s.name, cx), t))
-      .when(down.length > 0, (e) => e.child(this.iconButton(`dk-start-sec-${key}`, "play", this.startLabel(project, "Start all", core), (cx) => this.act(down, "start", cx, core), t)))
-      .when(up.length > 0, (e) => e
-        .child(this.iconButton(`dk-restart-sec-${key}`, "restart", "Restart all running", (cx) => this.act(up, "restart", cx), t))
-        .child(this.iconButton(`dk-stop-sec-${key}`, "stop", s.core ? "Stop all (the other groups need these)" : "Stop all", (cx) => this.act(up, "stop", cx), t)));
+      .when(Boolean(status), (e) => e.child(status.pill))
+      .when(!blocked, (e) => e.child(this.iconButton(`dk-update-sec-${key}`, "hammer", `Update: create what's missing, rebuild and recreate what changed (docker compose up --build, in a tab behind this one)${!s.core && this.updateServices(project, s).length > s.services.length ? ", with what's stopped of the core group" : ""}`, (cx) => this.update(project, this.updateServices(project, s), s.name, cx), t)))
+      .when(down.length > 0 && !blocked, (e) => e.child(this.iconButton(`dk-start-sec-${key}`, "play", this.startLabel(project, "Start all", core), (cx) => this.act(down, "start", cx, core, origin), t)))
+      .when(up.length > 0 && !blocked, (e) => e
+        .child(this.iconButton(`dk-restart-sec-${key}`, "restart", "Restart all running", (cx) => this.act(up, "restart", cx, [], origin), t))
+        .child(this.iconButton(`dk-stop-sec-${key}`, "stop", s.core ? "Stop all (the other groups need these)" : "Stop all", (cx) => this.act(up, "stop", cx, [], origin), t)));
   }
 
   // The list's rows, and its height in listHeight (the logs pane sizes the list by it).
