@@ -28,12 +28,30 @@ function paneFrame(node) {
   return null;
 }
 
+// A mod pane has no folder. One beside terminals reads its tab's terminal; a file tab reads the
+// folder its file was opened from (the files-edit mod records it in shared "files-edit.slots",
+// which git-changes reads too); any other (a diff tab) stays on the folder last shown in its
+// space. Falling through to the space's folder would show `~`, which isn't a repository.
+const lastIn = new Map();
 function location(folder) {
   if (folder) return { cwd: folder, on: null };
-  const space = spaces().find((s) => s.active), f = focused();
-  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
+  const space = spaces().find((s) => s.active), f = focused(), all = panes();
+  let pane = f?.pane ? all.find((p) => p.pane === f.pane) : null;
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
+  if (pane && !pane.terminal) {
+    const terminal = all.find((p) => p.tab === pane.tab && p.terminal);
+    if (!terminal) {
+      const editor = Object.values(shared("files-edit.slots") ?? {}).find((e) => e?.pane === pane.pane);
+      const dir = editor?.root || editor?.file?.replace(/[\\/][^\\/]*$/, "");
+      if (dir) return { cwd: dir, on };
+      const last = lastIn.get(space?.id);
+      if (last) return last;
+    }
+    pane = terminal ?? null;
+  }
+  const here = { cwd: pane?.cwd || f?.cwd || space?.folder, on };
+  if (space && pane?.cwd) lastIn.set(space.id, here);
+  return here;
 }
 
 const PAGE = 300, ROW = 24, LANE = 12, PAD = 6, DIFF_ROW = 20;
