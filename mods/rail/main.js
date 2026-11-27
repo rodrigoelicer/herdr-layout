@@ -1,10 +1,9 @@
 // The rail on the window's right edge: Files, Changes and, in a space whose project has a compose
-// project (the project mod publishes "project.spaces"), Docker; and, apart at the bottom since it
-// is the same in every space, Calendar. Each opens the drawer beside the rail on that tool;
-// pressing the open one closes the drawer. Changes counts the changed files ("git-changes.count"),
-// Docker's dot is its compose project's worst state ("docker.health") and Calendar shows a meeting
-// on now (a green dot) and the minutes to the next one within 30 ("calendar.alert", amber from
-// URGENT), so all three read with the drawer closed.
+// project (the project mod publishes "project.spaces"), Docker; and Calendar. Each opens the
+// drawer beside the rail on that tool; pressing the open one closes the drawer. Changes counts
+// the changed files ("git-changes.count"), Docker's dot is its compose project's worst state
+// ("docker.health") and Calendar shows a meeting on now (a green dot) and the minutes to the next
+// one within 30 ("calendar.alert", amber from URGENT), so all three read with the drawer closed.
 //
 // The drawer is a column ("drawer" in the layout) with one block per tool: the picked one fills
 // it and the others are at 0 px, as is the whole drawer
@@ -21,7 +20,7 @@ const TOOLS = [
   { id: "drawer-files", command: "files", label: "Files", icon: "mods/files-edit/folder.svg" },
   { id: "drawer-changes", command: "changes", label: "Changes", icon: "mods/git-changes/changes.svg" },
   { id: "drawer-docker", command: "docker", label: "Docker", icon: "mods/docker/docker.svg" },
-  { id: "drawer-calendar", command: "calendar", label: "Calendar", icon: "mods/calendar/calendar.svg", bottom: true },
+  { id: "drawer-calendar", command: "calendar", label: "Calendar", icon: "mods/calendar/calendar.svg" },
 ];
 // "12 min", "1 h 5 min", as the calendar writes a countdown.
 const span = (ms) => { const m = Math.max(1, Math.round(ms / 60_000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
@@ -140,10 +139,6 @@ export default class Rail extends View {
             .text_size(9.5).font_semibold().text_color(urgent ? t.background : t.foreground).child(`${mins}m`));
         });
     };
-    const tools = offered(space);
-    return v_flex().size_full().pt(8).pb(8).gap(6).items_center().bg(t.chrome)
-      .children(tools.filter((tool) => !tool.bottom).map(button))
-      .child(div().flex_1())
-      .children(tools.filter((tool) => tool.bottom).map(button));
+    return v_flex().size_full().pt(8).gap(6).items_center().bg(t.chrome).children(offered(space).map(button));
   }
 }
