@@ -1,0 +1,5 @@
+{
+  "name": "resume-chats",
+  "version": "0.1.0",
+  "description": "Labels each Herdr terminal with the Claude session it runs, so Herdr's resume-chats mod can resume it after the terminal is lost (reboot, logout)."
+}

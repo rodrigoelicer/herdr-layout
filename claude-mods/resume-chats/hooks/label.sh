@@ -1,0 +1,35 @@
+#!/bin/sh
+# Keeps three labels on the herdr-core terminal this Claude session runs in, which Herdr's
+# resume-chats mod reads after the terminal is lost and comes back as a bare shell:
+#   claude.session  the session id, for `claude --resume`
+#   claude.cwd      the folder it started in (sessions are stored per folder)
+#   claude.transcript  the session's file, which Claude writes only once it has a message
+#   claude.shell    the terminal's process id now; a restored terminal has a new one
+# Quitting Claude (/exit, Ctrl-C, Ctrl-D: reason prompt_input_exit) or logging out removes
+# them, so a chat you closed is not reopened. A signal (shutdown, a killed terminal) ends with
+# reason "other" and keeps them: that is the case to resume.
+[ -n "${HC_TERMINAL_ID:-}" ] || exit 0
+command -v hc >/dev/null 2>&1 || exit 0
+input=$(cat)
+field() { v=$(printf '%s' "$input" | plutil -extract "$1" raw -o - - 2>/dev/null) && printf '%s' "$v"; }
+
+[ -z "$(field agent_id)" ] || exit 0
+term=$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null) || exit 0
+tfield() { v=$(printf '%s' "$term" | plutil -extract "$1" raw -o - - 2>/dev/null) && printf '%s' "$v"; }
+# Only the terminal's own program, not a `claude` that something inside it started.
+[ "$(tfield foreground.pid)" = "$PPID" ] || exit 0
+
+case "$(field hook_event_name)" in
+  SessionStart)
+    session=$(field session_id)
+    [ -n "$session" ] || exit 0
+    hc label "$HC_TERMINAL_ID" "claude.session=$session" "claude.cwd=$(field cwd)" "claude.transcript=$(field transcript_path)" "claude.shell=$(tfield pid)" >/dev/null 2>&1
+    ;;
+  SessionEnd)
+    case "$(field reason)" in
+      prompt_input_exit|logout)
+        hc label "$HC_TERMINAL_ID" claude.session= claude.cwd= claude.transcript= claude.shell= >/dev/null 2>&1 ;;
+    esac
+    ;;
+esac
+exit 0

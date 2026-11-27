@@ -117,11 +117,6 @@
         {
           "id": "work-split",
           "type": "column",
-          "divider": {
-            "width": 1,
-            "color": "#00000000",
-            "hover": "accent"
-          },
           "children": [
             {
               "id": "work-body",
@@ -196,28 +191,30 @@
             {
               "id": "graph-section",
               "type": "block",
+              "content": {
+                "mod": "git-graph",
+                "props": {
+                  "hides": "graph-section"
+                }
+              },
               "size": {
                 "px": 340
               },
               "min": 140,
               "max": 900,
               "hidden": true,
-              "padding": 8,
-              "content": {
-                "mod": "git-graph",
-                "props": {
-                  "hides": "graph-section"
-                }
-              }
+              "padding": 8
             }
-          ]
+          ],
+          "divider": {
+            "width": 1,
+            "color": "#00000000",
+            "hover": "accent"
+          }
         },
         {
           "id": "status",
           "type": "row",
-          "size": {
-            "px": 28
-          },
           "children": [
             {
               "id": "status-main",
@@ -229,11 +226,11 @@
             {
               "id": "status-graph",
               "type": "block",
-              "size": {
-                "px": 100
-              },
               "content": {
                 "mod": "graph-chip"
+              },
+              "size": {
+                "px": 100
               }
             },
             {
@@ -291,8 +288,21 @@
               "size": {
                 "px": 0
               }
+            },
+            {
+              "id": "status-resume",
+              "type": "block",
+              "content": {
+                "mod": "resume-chats"
+              },
+              "size": {
+                "px": 0
+              }
             }
-          ]
+          ],
+          "size": {
+            "px": 28
+          }
         }
       ],
       "resizable": false

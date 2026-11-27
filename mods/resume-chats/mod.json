@@ -1,0 +1,4 @@
+{
+  "place": "none",
+  "palette": [{ "title": "Resume Claude chats", "command": "resume-chats.run", "words": "claude resume restore chats sessions reboot restart" }]
+}

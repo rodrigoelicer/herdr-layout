@@ -23,6 +23,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 | `mods/jwt` | A status-bar chip, Cmd-Shift-J and a palette entry ("Copy JWT") that copy an access token printed by a command you set (set up below) |
 | `mods/graph-chip` | A status-bar chip, Cmd-G and a palette entry ("Toggle Git Graph") that show the Git Graph section at the bottom and give it the keyboard, or hide it again and give the keyboard back to the terminal. While the graph is in a tab of its own in the space, they do nothing |
 | `mods/agent-task` | A status-bar chip, Cmd-Shift-U and a palette entry ("Run agent task") that open a tab with an agent already working on a first message you set, such as a Claude skill; it stays a normal agent tab, so you can ask it for changes (set up below) |
+| `mods/resume-chats` + `claude-mods/resume-chats` | Claude chats come back after a reboot or a logout: Herdr restores each tab with a bare shell, and this types `claude --resume` into every one that was running a chat (a chat with no message yet restarts as a new Claude). Quitting Claude yourself closes the chat for good. The palette's "Resume Claude chats" also brings back a chat whose Claude crashed. Needs the Claude Code mods set up (below) |
 
 ### Local changes to git-graph
 
@@ -83,12 +84,17 @@ the file the chip stays empty.
 { "label": "Update", "name": "Weekly update", "dir": "~/code/my-app", "task": "/weekly-update", "spaces": ["my-app"] }
 ```
 
-The Claude Code mods load in every Claude session once Claude Code is pointed at them, in
-the `env` block of `~/.claude/settings.json` (several folders separated by `:`):
+The Claude Code mods load in every Claude session once Claude Code is pointed at their
+folder, in the `env` block of `~/.claude/settings.json` (a folder of mods loads each one):
 
 ```json
-{ "env": { "CLAUDE_CODE_PLUGIN_DIRS": "~/.config/herdr-app/claude-mods/reply-contrast" } }
+{ "env": { "CLAUDE_CODE_PLUGIN_DIRS": "~/.config/herdr-app/claude-mods" } }
 ```
+
+`claude-mods/resume-chats` labels the herdr-core terminal each chat runs in
+(`claude.session`, `claude.cwd`, `claude.transcript`, `claude.shell`; `hc get <t>` shows
+them), and `mods/resume-chats` reads them when the terminal comes back. A chat already open
+when this was set up has no labels until Claude starts again in that tab.
 
 The Docker panel can split a compose project into groups, read from `docker-groups.json` in
 this folder, which git ignores. A group marked `core` holds what the others need: it is
