@@ -54,9 +54,14 @@ function label(tab, lead) {
   return (tab.name === prog || !tab.named) && telling ? live : base;
 }
 
+// A press becomes a drag once the pointer travels this far (px), so a click stays a click.
+const DRAG_START = 4;
+
 export default class Tabs extends View {
   init(_props, cx) {
-    this.pressed = null;
+    // The tab held down: { id, from, startX, grabX, x, moving }; `over` is the tab under the pointer.
+    this.drag = null;
+    this.over = null;
     this.scroll = ScrollHandle.new();
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
@@ -122,6 +127,30 @@ export default class Tabs extends View {
     run(e.delta.y > 0 ? "tab.prev" : "tab.next");
   }
 
+  // Follows the held tab anywhere in the window. A move with the button already up means the
+  // release landed somewhere we never heard it (outside the window): the drag is dropped.
+  dragMove(e, cx) {
+    const d = this.drag;
+    if (!d) return;
+    if (e.pressed_button !== "left") { this.drag = this.over = null; cx.notify(); return; }
+    if (!d.moving && Math.abs(e.position.x - d.startX) < DRAG_START) return;
+    d.moving = true;
+    d.x = e.local_position.x;
+    cx.notify();
+  }
+
+  // A release ends the press: a drag moves the tab beside the one under the pointer, a
+  // press that never moved and ends on its tab selects it, anything else does nothing.
+  dragEnd(cx) {
+    const d = this.drag, over = this.over;
+    this.drag = this.over = null;
+    if (!d) return;
+    cx.notify();
+    if (!d.moving) { if (over === d.id) run("tab.select", { id: d.id }); return; }
+    const to = spaces().find(p => p.active)?.tabs.findIndex(x => x.id === over) ?? -1;
+    if (to >= 0 && over !== d.id) run("tab.move", { id: d.id, index: to + 1 });
+  }
+
   // The side panel is remembered per space: switching shows that space's choice
   // (closed if it never had one), and opening or closing it records it.
   syncPanel(space, panel, body, enabled) {
@@ -167,27 +196,49 @@ export default class Tabs extends View {
     const stop = (_e, cx) => cx.stop_propagation();
     const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
-    const item = (c, i) => {
+    // A tab's icon and name: on the tab, and on the copy that follows the pointer while it is dragged.
+    const face = (c) => {
       const lead = panes().find(p => p.tab === c.id && p.program?.agent) ?? panes().find(p => p.tab === c.id);
-      const program = lead?.program;
-      const name = label(c, lead);
-      return h_flex().id(`tab-${c.id}`).h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
+      const program = lead?.program, name = label(c, lead);
+      const modIcon = {
+        "files-edit": "mods/files-edit/file.svg",
+        "git-changes": "mods/git-changes/changes.svg",
+        "git-graph": "mods/git-graph/icons/graph.svg",
+      }[lead?.mod];
+      return [
+        program?.icon && (program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)),
+        modIcon && svg(modIcon).size(14).text_color(t.muted),
+        div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name),
+      ].filter(Boolean);
+    };
+    const d = this.drag, held = d?.moving ? shown.find(c => c.id === d.id) : null;
+    const item = (c, i) => {
+      // The held tab lands on this side of the tab under the pointer (tab.move's position rule).
+      const side = held && this.over === c.id && c.id !== held.id ? (d.from < i ? "right" : "left") : null;
+      return h_flex().id(`tab-${c.id}`).relative().h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
         .border(1).border_color(c.active ? t.border : t.chrome).bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover))
-        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
-        .on_mouse_up("left", () => {
-          const from = this.pressed; this.pressed = null;
-          if (from !== null && from !== i) run("tab.move", { id: shown[from].id, index: space.tabs.findIndex(x => x.id === c.id) + 1 });
-          else run("tab.select", { id: c.id });
+        // Held: the hand closes at once; dragged: its place stays, faded, while a copy follows the pointer.
+        .when(d?.id === c.id, el => el.cursor_grabbing())
+        .when(held?.id === c.id, el => el.opacity(0.35))
+        .on_mouse_down("left", (e, cx) => {
+          cx.stop_propagation();
+          if (e.click_count === 2) { run("tab.rename", { id: c.id }); return; }
+          this.drag = { id: c.id, from: i, startX: e.position.x, grabX: e.local_position?.x ?? 0, x: 0, moving: false };
+          this.over = c.id;
+          cx.notify();
+        })
+        .on_hover((hovered, cx) => {
+          if (!this.drag) return;
+          if (hovered) this.over = c.id; else if (this.over === c.id) this.over = null;
+          cx.notify();
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
-        .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
-        .when(lead?.mod === "files-edit", el => el.child(svg("mods/files-edit/file.svg").size(14).text_color(t.muted)))
-        .when(lead?.mod === "git-changes", el => el.child(svg("mods/git-changes/changes.svg").size(14).text_color(t.muted)))
-        .when(lead?.mod === "git-graph", el => el.child(svg("mods/git-graph/icons/graph.svg").size(14).text_color(t.muted)))
-        .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
+        .when(Boolean(side), el => el.child(div().absolute().top(4).bottom(4).w(2).rounded(1).bg(t.accent)
+          .when(side === "left", m => m.left(-3)).when(side === "right", m => m.right(-3))))
+        .children(face(c))
         .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
@@ -211,8 +262,16 @@ export default class Tabs extends View {
         .when(Boolean(key), el => el.tooltip(`${label}  ${key}`))
         .on_click(() => this.togglePanel(id)).child(svg(icon).size(14)).child(label);
     };
-    return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
-      .on_mouse_up("left", () => { this.pressed = null; })
+    // The held tab's copy, lifted above the strip, kept where the pointer grabbed it. It has no
+    // handlers, so it takes no pointer events and the tab beneath still reads as hovered.
+    const ghost = held && h_flex().absolute().top(0).bottom(0).left(Math.max(0, d.x - d.grabX)).items_center()
+      .child(h_flex().h(29).px(10).gap(7).rounded(7).items_center().text_size(12.8)
+        .bg(t.raised).border(1).border_color(t.accent).text_color(t.foreground).shadow_lg()
+        .children(face(held)));
+    return h_flex().relative().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+      .when(Boolean(held), el => el.cursor_grabbing())
+      .on_window_mouse_move((e, cx) => this.dragMove(e, cx))
+      .on_window_mouse_up("left", (_e, cx) => this.dragEnd(cx))
       .on_scroll_wheel(e => this.wheel(e))
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
@@ -222,6 +281,7 @@ export default class Tabs extends View {
       .child(panelButton("docker", "Docker", "mods/docker/docker.svg"))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs-graph/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs-graph/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
-        .child(button("close-window", w.platform === "windows" ? svg("mods/tabs-graph/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
+        .child(button("close-window", w.platform === "windows" ? svg("mods/tabs-graph/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))))
+      .when(Boolean(ghost), el => el.child(ghost));
   }
 }
