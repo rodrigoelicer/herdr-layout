@@ -20,15 +20,14 @@
 
 !/mods/
 /mods/*
-!/mods/agent-task/
 !/mods/calendar/
 !/mods/docker/
 !/mods/files-edit/
 !/mods/git-changes/
 !/mods/git-graph/
 !/mods/graph-chip/
-!/mods/jwt/
 !/mods/memory/
+!/mods/project/
 !/mods/resume-chats/
 !/mods/sidebar-tools/
 !/mods/tabs-graph/

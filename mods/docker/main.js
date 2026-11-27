@@ -1,11 +1,19 @@
-// The Docker panel: this computer's containers grouped by compose project, each with
-// its state, published ports and memory, start / stop / restart, a shell, and its logs.
-// Docker is only asked while the panel is on screen.
+// The Docker panel, under the project panel's head (the project mod): this computer's
+// containers grouped by compose project, the shown space's project first, each with its
+// state, published ports and memory, start / stop / restart, a shell, and its logs. Docker is
+// asked every few seconds while the panel is on screen.
 //
-// A project can be split further into named groups, read from docker-groups.json in
-// Herdr's home (not tracked by this repo: project and service names are your own):
-//   { "<compose project>": [ { "name": "Core", "core": true, "services": ["db", "cache"] },
-//                            { "name": "Shop", "services": ["shop-api", "shop-web"] } ] }
+// A second copy sits in the status bar (props {view: "health"}, 0 px wide) and, while the
+// panel is off screen, reads the containers every HEALTH_EVERY to publish "docker.health":
+// each compose project's worst state and how many of its containers run, for the dot on the
+// project's button in the tab bar.
+//
+// A compose project can be split further into named groups, read from projects.json in
+// Herdr's home (not tracked by this repo: project and service names are your own), under a
+// space's project (see the project mod):
+//   { "my-app": { "docker": { "compose": "<compose project>", "groups": [
+//       { "name": "Core", "core": true, "services": ["db", "cache"] },
+//       { "name": "Shop", "services": ["shop-api", "shop-web"] } ] } } }
 // Groups show in that order, core ones first, and a project's unlisted containers go under
 // "Other". A core group holds what the others need: starting anything else in the project
 // brings its core containers up first (healthy, where they have a healthcheck).
@@ -16,18 +24,20 @@
 // and recreates changed ones.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { appHome, exec, layout, readTextFile, run, setShared, shared, theme, settings, window } from "herdr";
+import { appHome, exec, layout, props, readTextFile, run, setShared, shared, spaces, theme, settings, window } from "herdr";
 
 const FORMAT = ["{{.ID}}", "{{.Names}}", "{{.State}}", "{{.Status}}", "{{.Ports}}",
   '{{.Label "com.docker.compose.project"}}', '{{.Label "com.docker.compose.service"}}', "{{.Image}}",
   '{{.Label "com.docker.compose.project.working_dir"}}', '{{.Label "com.docker.compose.project.config_files"}}'].join("\t");
-const PS_EVERY = 3000, STATS_EVERY = 10000, LOGS_EVERY = 2000, LOG_LINES = 500;
+const PS_EVERY = 3000, STATS_EVERY = 10000, LOGS_EVERY = 2000, LOG_LINES = 500, HEALTH_EVERY = 10000;
 // How long a start waits for its project's core containers to be up before giving up.
 const CORE_WAIT = 90000;
 // Runs a command in a tab and keeps its output on screen after it ends.
 const IN_TAB = 'printf "$ %s\\n\\n" "$*"; "$@"; s=$?; echo; if [ $s -eq 0 ]; then echo Done.; else echo "Failed (exit $s)."; fi; printf "Press Enter to close this tab. "; read _';
 // Folded groups, as "<project>/<group>" keys.
 const FOLDED = "docker.folded";
+// Published for the tab bar: { "<compose project>": { state, up, total } }, state as STATES names it.
+const HEALTH = "docker.health";
 // Colors and cursor moves programs write to a terminal mean nothing in a plain list.
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
 const icon = (name) => `mods/docker/${name}.svg`;
@@ -38,10 +48,11 @@ const UNITS = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, KIB: 1024, MIB: 1024 ** 2, GIB:
 const bytes = (text) => { const m = /^([\d.]+)\s*([A-Za-z]+)$/.exec((text ?? "").trim()); return m ? Number(m[1]) * (UNITS[m[2].toUpperCase()] ?? 1) : 0; };
 const size = (n) => n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1024 ** 2))} MB`;
 
-// Whether this panel is on screen: not in a hidden node, nor a stack's other child.
+// Whether the panel copy (the one with no view) is on screen: not in a hidden node, nor a
+// stack's other child.
 function shown(node) {
   if (!node || node.hidden) return false;
-  if (node.content?.mod === "docker") return true;
+  if (node.content?.mod === "docker" && !node.content.props?.view) return true;
   let children = node.children ?? [];
   if (node.type === "stack") {
     const visible = children.filter((c) => !c.hidden);
@@ -75,20 +86,23 @@ async function composeServices(base, dir) {
 // The end of a compose error: its progress lines come first, the reason last.
 const lastLines = (text, n = 3) => (text ?? "").replace(ANSI, "").split("\n").map((l) => l.trim()).filter(Boolean).slice(-n).join("\n");
 
-// docker-groups.json as { project: [{ name, core, services }] }, or the reason it can't be read.
+// projects.json's groups as { "<compose project>": [{ name, core, services }] }, or the reason
+// they can't be read.
 function parseGroups(text) {
   if (text === null) return { groups: {} };
   try {
     const groups = {};
-    for (const [project, list] of Object.entries(JSON.parse(text) ?? {})) {
-      if (!Array.isArray(list)) throw new Error(`"${project}" should be a list of groups`);
-      groups[project] = list.map((g, i) => {
-        if (!g?.name || !Array.isArray(g.services)) throw new Error(`group ${i + 1} of "${project}" needs a name and a list of services`);
+    for (const [space, project] of Object.entries(JSON.parse(text) ?? {})) {
+      const docker = project?.docker;
+      if (!docker?.groups) continue;
+      if (typeof docker.compose !== "string" || !Array.isArray(docker.groups)) throw new Error(`"${space}": docker needs a compose project and a list of groups`);
+      groups[docker.compose] = docker.groups.map((g, i) => {
+        if (!g?.name || !Array.isArray(g.services)) throw new Error(`group ${i + 1} of "${space}" needs a name and a list of services`);
         return { name: String(g.name), core: g.core === true, services: g.services.map(String) };
       });
     }
     return { groups };
-  } catch (e) { return { error: `docker-groups.json: ${e?.message ?? e}` }; }
+  } catch (e) { return { error: `projects.json: ${e?.message ?? e}` }; }
 }
 
 // One project's containers in its configured groups (core first, each in the order its
@@ -106,18 +120,40 @@ function sections(list, config) {
   return out;
 }
 
-function tone(c, t) {
-  if (c.state === "running") return c.health === "unhealthy" ? t.ansi1 : c.health === "starting" ? t.ansi3 : t.ansi2;
-  if (c.state === "restarting" || c.state === "paused") return t.ansi3;
-  if (c.state === "dead" || (c.exit !== null && !STOPPED.has(c.exit))) return t.ansi1;
-  return t.dim;
+// A container's state, most urgent first: crashed or unhealthy, on its way up (or paused),
+// running, stopped. The tab bar's dot reads the same names, so keep them in step.
+const STATES = ["failing", "starting", "running", "stopped"];
+function state(c) {
+  if (c.state === "running") return c.health === "unhealthy" ? "failing" : c.health === "starting" ? "starting" : "running";
+  if (c.state === "restarting" || c.state === "paused") return "starting";
+  if (c.state === "dead" || (c.exit !== null && !STOPPED.has(c.exit))) return "failing";
+  return "stopped";
+}
+const COLORS = { failing: "ansi1", starting: "ansi3", running: "ansi2", stopped: "dim" };
+const tone = (c, t) => t[COLORS[state(c)]];
+
+// The most urgent state among some containers.
+function worstState(list) {
+  const states = new Set(list.map(state));
+  return STATES.find((x) => states.has(x)) ?? "stopped";
+}
+const worst = (list, t) => t[COLORS[worstState(list)]];
+
+// Each compose project's state for the tab bar's dot, and how many of its containers run. Only
+// groups in use (one of their containers runs) count: an old crash in a group nobody started
+// since would keep the dot red for days. Without groups the whole project is one group.
+function healthOf(containers, groups) {
+  const byProject = {};
+  for (const c of containers) if (c.project) (byProject[c.project] ??= []).push(c);
+  return Object.fromEntries(Object.entries(byProject).map(([project, list]) => {
+    const units = groups[project] ? sections(list, groups[project]).map((s) => s.list) : [list];
+    const inUse = units.filter((u) => u.some((c) => c.state === "running")).flat();
+    return [project, { state: worstState(inUse), up: list.filter((c) => c.state === "running").length, total: list.length }];
+  }));
 }
 
-// The most urgent state among some containers: crashed, then starting, then running.
-function worst(list, t) {
-  const tones = new Set(list.map((c) => tone(c, t)));
-  return [t.ansi1, t.ansi3, t.ansi2].find((x) => tones.has(x)) ?? t.dim;
-}
+// The shown space's compose project, from what the project mod publishes; null without one.
+const ownProject = () => shared("project.spaces")?.[spaces().find((s) => s.active)?.name]?.compose ?? null;
 
 export default class Docker extends View {
   init(_props, cx) {
@@ -125,8 +161,10 @@ export default class Docker extends View {
     this.stats = new Map(); this.busy = new Map(); this.reading = {}; this.at = { ps: 0, stats: 0, logs: 0 };
     this.selected = null; this.logLines = []; this.logText = null; this.logsLongest = 0;
     this.logScroll = VirtualListScrollHandle.new();
-    this.configPath = `${appHome()}/docker-groups.json`; this.configText = null; this.groups = {}; this.configError = null; this.listHeight = 0; this.sectionKeys = [];
-    cx.timer.every(1000, (cx) => this.tick(cx));
+    this.configPath = `${appHome()}/projects.json`; this.configText = null; this.groups = {}; this.configError = null; this.listHeight = 0; this.sectionKeys = [];
+    this.health = props()?.view === "health";
+    if (this.health) cx.timer.every(HEALTH_EVERY, (cx) => { if (!shown(layout())) this.readContainers(cx); });
+    else cx.timer.every(1000, (cx) => this.tick(cx));
   }
 
   // While the window is in the background the panel still updates, five times slower.
@@ -152,6 +190,9 @@ export default class Docker extends View {
           this.containers = parseContainers(r.stdout); this.state = "ready"; this.error = null;
           if (this.selected && !this.containers.some((c) => c.id === this.selected)) this.select(null, cx);
         }
+        // Written only when it changes: every write redraws every mod.
+        const now = this.state === "ready" ? healthOf(this.containers, this.groups) : {};
+        if (JSON.stringify(shared(HEALTH) ?? null) !== JSON.stringify(now)) setShared(HEALTH, now);
       } catch (e) { this.state = "missing"; this.error = String(e?.message ?? e); }
       finally { this.reading.ps = false; cx.notify(); }
     });
@@ -430,7 +471,8 @@ export default class Docker extends View {
     }
     let height = 12;
     this.sectionKeys = [];
-    for (const [name, list] of [...projects.entries()].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b))) {
+    const own = ownProject();
+    for (const [name, list] of [...projects.entries()].sort(([a], [b]) => (b === own) - (a === own) || (a === "") - (b === "") || a.localeCompare(b))) {
       out.push(this.groupHeader(name, list, t)); height += 30;
       const config = name ? this.groups[name] : null;
       if (!config) {
@@ -486,6 +528,7 @@ export default class Docker extends View {
   }
 
   render(cx) {
+    if (this.health) return div();
     if (Date.now() - this.at.ps > PS_EVERY) this.tick(cx);
     const t = theme(), ready = this.state === "ready" && this.containers.length > 0;
     const running = this.containers.filter((c) => c.state === "running");

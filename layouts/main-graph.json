@@ -186,14 +186,32 @@
                           }
                         },
                         {
-                          "id": "docker",
-                          "type": "block",
-                          "content": {
-                            "mod": "docker"
-                          }
+                          "id": "project",
+                          "type": "column",
+                          "gap": 8,
+                          "resizable": false,
+                          "children": [
+                            {
+                              "id": "project-head",
+                              "type": "block",
+                              "content": {
+                                "mod": "project"
+                              },
+                              "size": {
+                                "px": 46
+                              }
+                            },
+                            {
+                              "id": "docker",
+                              "type": "block",
+                              "content": {
+                                "mod": "docker"
+                              }
+                            }
+                          ]
                         }
                       ],
-                      "active": "docker"
+                      "active": "project"
                     }
                   ],
                   "size": {
@@ -253,26 +271,6 @@
               }
             },
             {
-              "id": "status-jwt",
-              "type": "block",
-              "content": {
-                "mod": "jwt"
-              },
-              "size": {
-                "px": 84
-              }
-            },
-            {
-              "id": "status-agent-task",
-              "type": "block",
-              "content": {
-                "mod": "agent-task"
-              },
-              "size": {
-                "px": 92
-              }
-            },
-            {
               "id": "status-memory",
               "type": "block",
               "content": {
@@ -282,7 +280,7 @@
                 }
               },
               "size": {
-                "px": 196
+                "px": 240
               }
             },
             {
@@ -303,6 +301,32 @@
               "type": "block",
               "content": {
                 "mod": "resume-chats"
+              },
+              "size": {
+                "px": 0
+              }
+            },
+            {
+              "id": "status-project",
+              "type": "block",
+              "content": {
+                "mod": "project",
+                "props": {
+                  "view": "keys"
+                }
+              },
+              "size": {
+                "px": 0
+              }
+            },
+            {
+              "id": "status-docker",
+              "type": "block",
+              "content": {
+                "mod": "docker",
+                "props": {
+                  "view": "health"
+                }
               },
               "size": {
                 "px": 0

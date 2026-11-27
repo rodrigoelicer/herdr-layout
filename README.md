@@ -8,21 +8,20 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 
 | Path | What it is |
 | --- | --- |
-| `layouts/main-graph.json` | The main layout: the tab bar, the sidebar's lists, a side panel (Calendar, Docker), a Git Graph section along the bottom (hidden until opened, drag its top edge to resize) and the status bar's chips |
+| `layouts/main-graph.json` | The main layout: the tab bar, the sidebar's lists, a side panel (Calendar, or the space's project), a Git Graph section along the bottom (hidden until opened, drag its top edge to resize) and the status bar's chips |
 | `themes/atom-one-dark-cursor.json` | Atom One Dark, matched to Cursor's colours |
 | `keys.json`, `settings.json` | Key bindings and app settings |
 | `mods/git-graph` | [herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) with local changes (below) |
-| `mods/tabs-graph` | The tab bar, with Calendar and Docker buttons; Calendar always opens on today's meetings. A Git Graph tab shows the graph's icon and takes the keyboard when selected |
+| `mods/tabs-graph` | The tab bar, with a Calendar button (it always opens on today's meetings) and, in a space with a project, a button named after it whose dot is its containers' state: red when one crashed or is unhealthy in a group in use, amber while one starts, green while they run. A Git Graph tab shows the graph's icon and takes the keyboard when selected |
 | `mods/files-edit` | The sidebar's file tree, with Material Icon Theme's file icons (also on file tabs and in Git Changes), and an editor: a file opens in a tab of its own, or Cmd/Ctrl-click opens it beside the terminals. Unsaved edits are kept as drafts (in `.files-edit-drafts.json` here, which git ignores) through closing, quitting and reloads, and Cmd-W on an edited file asks first |
 | `mods/git-changes` | Source control in the sidebar: staged and unstaged lists, stage, unstage, discard, commit, and a diff tab; the header names the repo and branch, and the dialogs list the files |
 | `mods/sidebar-tools` | The Files and Changes tabs over the sidebar's last section, which shows one of the two at a time (the Changes tab counts the changed files). Pressing the open tab or the chevron folds the section to its tabs; the palette has "Show Files" and "Show Git Changes" |
-| `mods/docker` | A Docker panel: containers with their memory use, start, stop and restart, and compose up, optionally in groups per compose project (set up below) |
+| `mods/project` | A space's project (set up below): its panel's head, with Copy JWT (Cmd-Shift-J) and an agent task (Cmd-Shift-U) such as a Claude skill, over the Docker panel. The palette has "Copy JWT", "Run project task" and "Toggle project panel" |
+| `mods/docker` | The Docker panel, in the project panel: containers with their memory use, start, stop and restart, and compose up, optionally in groups per compose project (set up below), the space's project first |
 | `mods/calendar` | Meetings from macOS Calendar (Google and Outlook accounts added in Internet Accounts), one day at a time with each meeting's details, an alert on the Calendar button from 30 minutes before, and a reminder with a sound 10 minutes before and as it starts |
 | `mods/memory` | A status-bar chip with macOS memory pressure, the share in use and swap, and a list of what is using memory (apps summed), with Stop for your own processes outside apps |
 | `claude-mods/reply-contrast` | A Claude Code mod, not a Herdr one: in the terminal transcript it frames each turn's final answer and dims the text written between tool calls (set up below) |
-| `mods/jwt` | A status-bar chip, Cmd-Shift-J and a palette entry ("Copy JWT") that copy an access token printed by a command you set (set up below) |
 | `mods/graph-chip` | A status-bar chip, Cmd-G and a palette entry ("Toggle Git Graph") that show the Git Graph section at the bottom and give it the keyboard, or hide it again and give the keyboard back to the terminal. While the graph is in a tab of its own in the space, they do nothing |
-| `mods/agent-task` | A status-bar chip, Cmd-Shift-U and a palette entry ("Run agent task") that open a tab with an agent already working on a first message you set, such as a Claude skill; it stays a normal agent tab, so you can ask it for changes (set up below) |
 | `mods/resume-chats` + `claude-mods/resume-chats` | Claude chats come back after a reboot or a logout: Herdr restores each tab with a bare shell, and this types `claude --resume` into every one that was running a chat (a chat with no message yet restarts as a new Claude). Quitting Claude yourself closes the chat for good. The palette's "Resume Claude chats" also brings back a chat whose Claude crashed. Needs the Claude Code mods set up (below) |
 
 ### Local changes to git-graph
@@ -58,24 +57,27 @@ release in `mods/files-edit/material/` (license in `LICENSES/`). To move to anot
 run `scripts/update-file-icons.py [version]`, which downloads it from Open VSX, and commit
 the result.
 
-
-The JWT chip reads `jwt.json` in this folder, which git ignores: the command whose standard
-output is the token, and the folder it runs in. A line it prints on standard error goes in
-the toast. Without the file the chip stays empty. `spaces`, optional, names the spaces the
-chip and Cmd-Shift-J work in; in any other space the chip is empty.
-
-```json
-{ "dir": "~/code/my-app", "command": ["just", "local", "token"], "spaces": ["my-app"] }
-```
-
-The agent task chip reads `agent-task.json` in this folder, which git ignores: the first
-message (`task`, here a Claude Code skill), the folder the agent starts in, the tab's name
-and the chip's label. `argv` picks the agent and defaults to `["claude"]`. `spaces`,
-optional, names the spaces the chip and Cmd-Shift-U work in, as for the JWT chip. Without
-the file the chip stays empty.
+A space gets a project from `projects.json` in this folder, which git ignores, keyed by the
+space's name; every part is optional. `jwt` is the command whose standard output is the
+token, and the folder it runs in (a line it prints on standard error goes in the toast).
+`task` is an agent's first message (here a Claude Code skill), the folder it starts in, the
+tab's name and the button's label; `argv` picks the agent and defaults to `["claude"]`.
+`docker` names the space's compose project and can split it into groups (below).
 
 ```json
-{ "label": "Update", "name": "Weekly update", "dir": "~/code/my-app", "task": "/weekly-update", "spaces": ["my-app"] }
+{
+  "my-app": {
+    "jwt": { "dir": "~/code/my-app", "command": ["just", "local", "token"] },
+    "task": { "label": "Update", "name": "Weekly update", "dir": "~/code/my-app", "task": "/weekly-update" },
+    "docker": {
+      "compose": "my-app",
+      "groups": [
+        { "name": "Core", "core": true, "services": ["db", "cache"] },
+        { "name": "Shop", "services": ["shop-api", "shop-web"] }
+      ]
+    }
+  }
+}
 ```
 
 The Claude Code mods load in every Claude session once Claude Code is pointed at their
@@ -90,19 +92,9 @@ folder, in the `env` block of `~/.claude/settings.json` (a folder of mods loads 
 them), and `mods/resume-chats` reads them when the terminal comes back. A chat already open
 when this was set up has no labels until Claude starts again in that tab.
 
-The Docker panel can split a compose project into groups, read from `docker-groups.json` in
-this folder, which git ignores. A group marked `core` holds what the others need: it is
-listed first, and starting anything else in that project brings its core containers up
-first (healthy, where they have a healthcheck). Containers no group lists go under Other.
-
-```json
-{
-  "my-app": [
-    { "name": "Core", "core": true, "services": ["db", "cache"] },
-    { "name": "Shop", "services": ["shop-api", "shop-web"] }
-  ]
-}
-```
+A Docker group marked `core` holds what the others need: it is listed first, and starting
+anything else in that project brings its core containers up first (healthy, where they have
+a healthcheck). Containers no group lists go under Other.
 
 Start runs `docker compose up --no-build --no-recreate`, so compose's depends_on order and
 health conditions hold; start and stop reuse containers as they were created. The hammer button on a project or a

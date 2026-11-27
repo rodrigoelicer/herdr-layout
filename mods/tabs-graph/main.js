@@ -73,7 +73,7 @@ export default class Tabs extends View {
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
-    // Keys open a panel as its button does: "tabs-graph.docker" in keys.json, say.
+    // Keys open a panel as its button does: "tabs-graph.project" in keys.json, say.
     cx.spawn(async (cx) => { for (;;) { this.togglePanel(await nextCommand()); cx.notify(); } });
     // The Calendar button's countdown.
     cx.timer.every(15_000, (cx) => { if (shared("calendar.alert")) cx.notify(); });
@@ -102,6 +102,22 @@ export default class Tabs extends View {
       .when(Boolean(current), (el) => el.child(part("cal-alert-now", current, t.ansi2, `${minutes(current.end - now)} left`, true)))
       .when(Boolean(current && next), (el) => el.child(div().w(1).h(14).flex_none().bg(t.border)))
       .when(Boolean(next), (el) => el.child(part("cal-alert-next", next, t.ansi3, `in ${minutes(next.start - now)}`, !current)));
+  }
+
+  // The project panel's button: the space's name, after a dot with its compose project's worst
+  // state as the docker mod publishes it ("docker.health"): red when a container crashed or is
+  // unhealthy, amber while one is starting, green while they run, dim when none does.
+  projectButton(name, project, on, t, stop) {
+    const health = project.compose ? shared("docker.health")?.[project.compose] ?? null : null;
+    const color = { failing: t.ansi1, starting: t.ansi3, running: t.ansi2 }[health?.state] ?? t.dim;
+    const key = shortcut("tabs-graph.project");
+    const tip = `${name}${health ? `: ${health.up} of ${health.total} containers running` : ""}${key ? `  ${key}` : ""}`;
+    return h_flex().id("panel-project").h(26).px(8).gap(6).flex_none().items_center().rounded(6)
+      .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+      .hover(s => s.bg(t.hover)).on_mouse_down("left", stop).tooltip(tip)
+      .on_click(() => this.togglePanel("project"))
+      .when(Boolean(project.compose), el => el.child(div().size(7).flex_none().rounded(4).bg(color)))
+      .child(name);
   }
 
   togglePanel(id) {
@@ -266,8 +282,10 @@ export default class Tabs extends View {
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
     const openPanel = panel && !panel.hidden ? body?.active ?? null : null;
-    // Calendar and Docker are always offered, so their panels are remembered per space like the others.
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "calendar", "docker"];
+    // Calendar is always offered, and the project panel wherever the space has a project (the
+    // project mod publishes them), so their panels are remembered per space like the others.
+    const project = space ? shared("project.spaces")?.[space.name] ?? null : null;
+    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "calendar", ...(project ? ["project"] : [])];
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = openPanel === id;
@@ -294,7 +312,7 @@ export default class Tabs extends View {
         .children(shown.map(item)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
       .child(this.calendarButton(panelButton, openPanel === "calendar", t, stop))
-      .child(panelButton("docker", "Docker", "mods/docker/docker.svg"))
+      .when(Boolean(project), el => el.child(this.projectButton(space.name, project, openPanel === "project", t, stop)))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs-graph/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs-graph/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs-graph/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))))

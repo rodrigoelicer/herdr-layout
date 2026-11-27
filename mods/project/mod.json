@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "palette": [
+    { "title": "Copy JWT", "command": "project.jwt", "words": "token access bearer clipboard project" },
+    { "title": "Run project task", "command": "project.task", "words": "claude agent prompt task update weekly semanal resumen report project" },
+    { "title": "Toggle project panel", "command": "tabs-graph.project", "words": "project docker containers compose stack jwt" }
+  ]
+}
