@@ -182,12 +182,14 @@ export class Graph {
     this.find = new Find(this);
     // "git-graph.find" opens the find bar; "focus" gives the graph the keyboard. Herdr sends it
     // when pane.go moves onto this copy (mod.json makes it focusable) or a popup over it closes,
-    // and the graph-chip mod when it shows the graph's section.
+    // and the graph-chip mod when it shows the graph's section. "hide" is that mod closing the
+    // section again, as the toolbar's Hide button does.
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "find" && this.state === "ready") this.find.show(cx);
         else if (command === "focus") this.takeKeyboard(cx);
+        else if (command === "hide" && this.hides) this.hide();
         cx.notify();
       }
     });

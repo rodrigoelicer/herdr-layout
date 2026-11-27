@@ -75,7 +75,7 @@
     "cmd-backspace": "send:\u0015"
   },
   "layout:main-graph": {
-    "cmd-g": "graph-chip.open"
+    "cmd-g": "graph-chip.toggle"
   },
   "mod:files-edit": {
     "cmd-w": "files-edit.close",

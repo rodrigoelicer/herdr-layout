@@ -21,7 +21,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 | `mods/ticket` | A status-bar chip with the ticket named in the focused terminal's branch, which opens it (set up below) |
 | `claude-mods/reply-contrast` | A Claude Code mod, not a Herdr one: in the terminal transcript it frames each turn's final answer and dims the text written between tool calls (set up below) |
 | `mods/jwt` | A status-bar chip, Cmd-Shift-J and a palette entry ("Copy JWT") that copy an access token printed by a command you set (set up below) |
-| `mods/graph-chip` | A status-bar chip, Cmd-G and a palette entry ("Show Git Graph") that open the Git Graph section at the bottom and give it the keyboard; with it already open they do nothing, and the graph's own Hide button closes it |
+| `mods/graph-chip` | A status-bar chip, Cmd-G and a palette entry ("Toggle Git Graph") that show the Git Graph section at the bottom and give it the keyboard, or hide it again and give the keyboard back to the terminal |
 | `mods/agent-task` | A status-bar chip, Cmd-Shift-U and a palette entry ("Run agent task") that open a tab with an agent already working on a first message you set, such as a Claude skill; it stays a normal agent tab, so you can ask it for changes (set up below) |
 
 ### Local changes to git-graph
