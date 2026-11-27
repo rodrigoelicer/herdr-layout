@@ -1,19 +1,20 @@
 // Calendar: one day of meetings at a time from every calendar on this Mac (Google and
 // Outlook included, once their accounts are in System Settings > Internet Accounts), with
-// Join buttons, and a meeting's details when it is clicked. With props {view: "status"}
-// it is the status bar's one-line strip instead, which also posts reminders (toast and sound)
-// before and as each meeting starts, answers `calendar.join` and publishes "calendar.alert" for the tab bar's
-// Calendar button; only that copy does, so nothing fires twice.
+// Join buttons, and a meeting's details when it is clicked. With props {view: "status"} it
+// draws nothing: a zero-width copy in the status bar that posts reminders (toast and sound)
+// before and as each meeting starts, answers `calendar.join` and publishes "calendar.alert" for
+// the tab bar's Calendar button. Only that copy does, so nothing fires twice; removing its
+// block from the layout stops all three.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, TextView } from "gpui-base";
-import { theme, run, notify, nextCommand, shared, setShared, checking, props, exec, settings } from "herdr";
+import { theme, notify, nextCommand, shared, setShared, checking, props, exec, settings } from "herdr";
 import {
   feed, reading, stale, loadFeed, read, readDay, readEvent, HelperMissing, openUrl, copy, PRIVACY, ACCOUNTS,
   hidden, visible, today, onDay, nowAndNext, alertOf, span, colorOf, service, ALERT,
 } from "./feed.js";
 
 // Two reminders per meeting, each a toast and one of macOS's own sounds: HEADS_UP before it
-// starts, and as it starts. The second still fires up to LATE after the start (the strip
+// starts, and as it starts. The second still fires up to LATE after the start (this copy
 // checks every 15 s, and a Mac may wake just after), never later.
 const HEADS_UP = 10 * 60_000, LATE = 2 * 60_000;
 const SOUND = { soon: "Glass", start: "Hero" };
@@ -151,39 +152,10 @@ export default class Calendar extends View {
   render(cx) {
     if (feed().at !== this.seen) this.reload(cx);
     const t = theme();
-    if (this.status) { this.publish(Date.now()); return this.strip(t); }
+    if (this.status) { this.publish(Date.now()); return div(); }
     this.todayAsked();
     if (this.data?.status === "authorized") this.ensureDay(cx);
     return this.panel(t);
-  }
-
-  // ---- Status bar strip ----
-
-  strip(t) {
-    const bar = h_flex().size_full().min_w(0).px(14).gap(8).items_center().justify_end().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted);
-    const d = this.data, f = feed(), now = Date.now();
-    const link = (id, text, action) => div().id(id).min_w(0).truncate().cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(action).child(text);
-    if (reading()?.mode === "authorize") return bar.child(div().child("Answer the calendar prompt…"));
-    if (f.error === "helper") return bar.child(div().text_color(t.dim).child("Calendar helper not built"));
-    if (!d) return bar;
-    if (d.status === "notDetermined") return bar.child(link("cal-allow", "Calendar: allow access", (_e, cx) => this.read(cx, "authorize")));
-    if (d.status !== "authorized") return bar.child(link("cal-off", "Calendar access is off", () => openUrl(PRIVACY)));
-
-    const { current, next } = nowAndNext(d, visible(d), now);
-    const soon = next && next.start - now <= SOON;
-    const e = soon ? next : current[0] ?? next;
-    const open = () => run("tabs-graph.calendar");
-    if (!e) return bar;
-    const lead = e.start - now, on = lead <= 0;
-    const when = on ? `${span(e.end - now)} left` : lead <= 3_600_000 ? `in ${span(lead)}` : `at ${e.startLabel}`;
-    const more = on && current.length > 1 ? ` +${current.length - 1}` : "";
-    return bar.child(h_flex().id("cal-strip").min_w(0).gap(6).items_center().cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click(open)
-        .child(div().size(7).flex_none().rounded(4).bg(colorOf(d)(e, t.accent)))
-        .child(div().min_w(0).max_w(170).truncate().text_color(on || soon ? t.foreground : t.muted).child(e.title))
-        .child(div().flex_none().text_color(t.dim).child(`${when}${more}`)))
-      .when(Boolean(e.link) && (on || soon), (el) => el.child(div().id("cal-strip-join").flex_none().h(18).px(7).flex().items_center().rounded(4)
-        .bg(t.solid).text_color(t.solid_foreground).text_size(11).cursor_pointer()
-        .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); openUrl(e.link); }).child("Join")));
   }
 
   // ---- The shown day ----
