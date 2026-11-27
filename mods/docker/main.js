@@ -6,7 +6,9 @@
 // A second copy sits in the status bar (props {view: "health"}, 0 px wide) and, while the
 // panel is off screen, reads the containers every HEALTH_EVERY to publish "docker.health":
 // each compose project's worst state and how many of its containers run, for the dot on the
-// rail's Docker button.
+// rail's Docker button. Each read starts a `docker` process of 25-40 MB, so it reads three
+// times less often with the window in the background, not at all while the window is hidden,
+// and at once when it comes back.
 //
 // A compose project can be split further into named groups, read from projects.json in
 // Herdr's home (not tracked by this repo: project and service names are your own), under a
@@ -33,7 +35,7 @@ import { appHome, exec, layout, panes, props, readTextFile, run, setShared, shar
 const FORMAT = ["{{.ID}}", "{{.Names}}", "{{.State}}", "{{.Status}}", "{{.Ports}}",
   '{{.Label "com.docker.compose.project"}}', '{{.Label "com.docker.compose.service"}}', "{{.Image}}",
   '{{.Label "com.docker.compose.project.working_dir"}}', '{{.Label "com.docker.compose.project.config_files"}}'].join("\t");
-const PS_EVERY = 3000, STATS_EVERY = 10000, LOGS_EVERY = 2000, LOG_LINES = 500, HEALTH_EVERY = 10000;
+const PS_EVERY = 3000, STATS_EVERY = 10000, LOGS_EVERY = 2000, LOG_LINES = 500, HEALTH_EVERY = 30000;
 // How long a start waits for its project's core containers to be up before giving up.
 const CORE_WAIT = 90000;
 // Runs a command in a tab and keeps its output on screen after it ends. The terminal's title
@@ -178,8 +180,18 @@ export default class Docker extends View {
     this.logScroll = VirtualListScrollHandle.new();
     this.configPath = `${appHome()}/projects.json`; this.configText = null; this.groups = {}; this.configError = null; this.listHeight = 0; this.sectionKeys = [];
     this.health = props()?.view === "health";
-    if (this.health) cx.timer.every(HEALTH_EVERY, (cx) => { if (!shown(layout())) this.readContainers(cx); });
+    if (this.health) cx.timer.every(5000, (cx) => this.healthTick(cx));
     else cx.timer.every(1000, (cx) => this.tick(cx));
+  }
+
+  healthTick(cx) {
+    if (shown(layout())) return;
+    const w = window(), now = Date.now();
+    if (w?.visible === false) { this.healthAway = true; return; }
+    const every = w?.active === false ? HEALTH_EVERY * 3 : HEALTH_EVERY;
+    if (!this.healthAway && now - (this.healthAt ?? 0) < every) return;
+    this.healthAway = false; this.healthAt = now;
+    this.readContainers(cx);
   }
 
   // While the window is in the background the panel still updates, five times slower.

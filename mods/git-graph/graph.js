@@ -103,8 +103,10 @@ const scopeOf = (remotes, picks) => JSON.stringify([remotes, picks ?? null]);
 const pickKey = (root, on) => `${on ?? ""}:${root}`;
 const picksOn = (on) => (root) => { const v = (shared(BRANCHES) ?? {})[pickKey(root, on)]; return Array.isArray(v) ? v : null; };
 const stashesShown = () => shared("git-graph.stashes") !== false;
-// Folders kept as they were last read, and commits' details (a commit never changes).
-const SEEN = 24, DETAILS = 200;
+// Folders kept as they were last read, and commits' details (a commit never changes). Each
+// kept folder holds its whole table, so SEEN stays small.
+const SEEN = 8, DETAILS = 200;
+const findNode = (node, id) => (node?.id === id ? node : (node?.children ?? []).reduce((found, child) => found ?? findNode(child, id), null));
 const keep = (map, key, value, max) => { map.delete(key); map.set(key, value); if (map.size > max) map.delete(map.keys().next().value); };
 
 // What belongs to one folder: a new folder starts from this, and leaving one keeps it.
@@ -218,10 +220,27 @@ export class Graph {
     this.reset();
     this.refresh(cx);
     cx.timer.after(1500, (cx) => this.warm(cx));
-    // Remote spaces can't be watched: poll them gently. New folders get read ahead.
-    // The Manygit list re-reads too: edits in a working tree don't touch .git.
-    cx.timer.every(15000, (cx) => { if (!this.watching || this.state === "workspace") this.refresh(cx, true, true); this.warm(cx); check(); });
+    cx.timer.every(1000, (cx) => this.tick(cx));
     check();
+  }
+
+  // Every 15 s: remote spaces can't be watched, so poll them gently, and read new folders
+  // ahead. The Manygit list re-reads too: edits in a working tree don't touch .git. A hidden
+  // copy (its section closed, its tab not shown) keeps running, so it reads nothing, and the
+  // watchers only mark it `away`: within a second of showing again it reads its folder.
+  tick(cx) {
+    const now = Date.now();
+    if (now >= (this.nextTick ?? 0)) { this.nextTick = now + 15000; check(); }
+    else if (!this.away) return;
+    if (!this.visible()) { this.away = true; return; }
+    if (this.away) { this.away = false; this.refresh(cx, true); return; }
+    if (!this.watching || this.state === "workspace") this.refresh(cx, true, true);
+    this.warm(cx);
+  }
+
+  visible() {
+    if (this.hides) return findNode(layout(), this.hides)?.hidden !== true;
+    return !this.folder || this.ownTab === undefined || this.ownTab === focused()?.tab;
   }
 
   // A frame later: a handle focused before its section or tab is drawn doesn't take the keyboard.
@@ -454,6 +473,7 @@ export class Graph {
           // Windows reports backslashes; the ref checks read slashes.
           const paths = (await watchFolder(dir)).map((p) => p.replace(/\\/g, "/"));
           if (token !== this.watchToken) return;
+          if (!this.visible()) { this.away = true; continue; }
           if (paths.some((p) => (gitDir || inGitDir(p)) && isRefChange(p))) this.refresh(cx, true);
           else if (paths.some((p) => !gitDir && !inGitDir(p))) this.statusSoon(cx);
         }

@@ -129,7 +129,8 @@ function find(node, id) {
 // Git Changes is one of the right drawer's tools (the rail mod picks them): this block is at
 // 0 px while another tool is picked, and the drawer too while closed. Out of sight it still reads
 // the repo, for the count on the rail (COUNT, the number of changed files, written only when it
-// changes: every write redraws every mod).
+// changes: every write redraws every mod), but only `git status`: the branch and each file's
+// line counts are read once it shows again.
 const BLOCK = "drawer-changes", DRAWER = "drawer", COUNT = "git-changes.count";
 const px = (id) => find(layout(), id)?.size?.px;
 const hidden = () => px(BLOCK) === 0 || px(DRAWER) === 0;
@@ -181,6 +182,7 @@ export class ChangesList {
     this.windowActive = active;
     if (!context) return;
     if (refocused && (context.dirtyAt || !context.watch)) context.catchUp = true;
+    if (this.partial && !hidden()) context.catchUp = true;
     if (!active || this.loading || this.busy) return;
     const now = Date.now();
     if (context.catchUp || (context.dirtyAt && now >= context.watchAt) || now >= context.pollAt) this.refresh(cx);
@@ -244,6 +246,7 @@ export class ChangesList {
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
+        this.partial = false;
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
         if (!this.current(context)) return;
         if (top.code !== 0) { this.root = null; this.files = []; this.open = null; this.error = "Not a git repository"; return; }
@@ -262,6 +265,8 @@ export class ChangesList {
         if (request.urgent && request.after > started) context.catchUp = true;
         const entries = status.stdout.split("\0").filter(Boolean), shown = entries.slice(0, 1000);
         const { staged, changes } = sections(shown);
+        this.partial = hidden();
+        if (this.partial) { this.counted = new Set([...staged, ...changes].map((f) => f.path)).size; return; }
         const hasHead = (await git(["rev-parse", "--verify", "-q", "HEAD"])).code === 0;
         // The branch, or the commit a detached HEAD is on.
         let branch = (await git(["branch", "--show-current"])).stdout.trim();
@@ -280,7 +285,7 @@ export class ChangesList {
       finally {
         if (this.context === context) {
           this.loading = false;
-          const count = new Set(this.files.map((f) => f.path)).size;
+          const count = this.partial ? this.counted : new Set(this.files.map((f) => f.path)).size;
           if (shared(COUNT) !== count) setShared(COUNT, count);
         }
         cx.notify();
