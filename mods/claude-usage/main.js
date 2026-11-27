@@ -12,6 +12,9 @@ const USAGE_PAGE = "https://claude.ai/settings/usage";
 const EVERY = 30000;
 // A reading older than this says its age: no session has replied since.
 const STALE = 15 * 60000;
+// Claude's orange. Only a nearly spent window changes colour, to red: an amber step would
+// read as the same orange.
+const ORANGE = "#D97757", DANGER = 90;
 const WINDOWS = [{ kind: "five_hour", label: "5 h", name: "5-hour session" }, { kind: "seven_day", label: "Week", name: "Weekly" }];
 
 function find(node, id) {
@@ -73,7 +76,7 @@ export default class ClaudeUsage extends View {
   }
 
   tone(t, pct) {
-    return pct >= 90 ? t.ansi1 : pct >= 75 ? t.ansi3 : t.accent;
+    return pct >= DANGER ? t.ansi1 : ORANGE;
   }
 
   // One window as the sidebar shows it, or null when the feed has no reading of it. A
@@ -95,7 +98,7 @@ export default class ClaudeUsage extends View {
       .child(div().w(34).flex_none().text_color(t.muted).child(s.label))
       .child(div().flex_1().min_w(0).h(5).rounded(3).bg(t.border)
         .when(s.pct != null, (el) => el.child(div().h_full().rounded(3).bg(color).w(`${Math.min(100, Math.max(s.pct, 2))}%`))))
-      .child(div().w(32).flex_none().flex().justify_end().text_color(s.pct != null && s.pct >= 75 ? color : t.foreground).child(s.pct == null ? "–" : `${s.pct}%`))
+      .child(div().w(32).flex_none().flex().justify_end().text_color(s.pct != null && s.pct >= DANGER ? color : t.foreground).child(s.pct == null ? "–" : `${s.pct}%`))
       .child(div().w(72).flex_none().truncate().text_size(11).text_color(t.dim).child(s.reset));
   }
 
@@ -108,7 +111,7 @@ export default class ClaudeUsage extends View {
     if (narrow()) {
       const tip = states.length ? states.map((s) => s.tip).join("\n") : "Claude usage shows after Claude Code's next reply.";
       return root.items_center().justify_center().gap(2).tooltip(tip)
-        .children(states.map((s) => div().text_size(11).text_color(s.pct == null ? t.dim : s.pct >= 75 ? this.tone(t, s.pct) : t.muted).child(s.pct == null ? "–" : `${s.pct}%`)));
+        .children(states.map((s) => div().text_size(11).text_color(s.pct == null ? t.dim : s.pct >= DANGER ? this.tone(t, s.pct) : t.muted).child(s.pct == null ? "–" : `${s.pct}%`)));
     }
     const header = h_flex().h(18).gap(6).items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.muted).child("Claude usage"))
