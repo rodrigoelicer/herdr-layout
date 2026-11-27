@@ -8,6 +8,14 @@ import { spaces, panes, run, openOverlay, theme, window, shared, layout, setting
 // the icons are read, and the plain icon shows meanwhile.
 const fileIcons = () => globalThis[Symbol.for("herdr.fileIcons.v1")]?.api ?? null;
 
+// A countdown as the calendar writes it: "12 min", "1 h 5 min".
+function minutes(ms) {
+  const m = Math.max(1, Math.round(ms / 60_000));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+}
+// The meeting alert fills in amber from this long before the meeting.
+const URGENT = 5 * 60_000;
+
 function find(node, id) {
   if (node?.id === id) return node;
   for (const child of node?.children ?? []) {
@@ -48,8 +56,36 @@ export default class Tabs extends View {
     this.middle = null;
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
+    // The meeting alert's countdown.
+    cx.timer.every(15_000, (cx) => { if (shared("calendar.alert")) cx.notify(); });
     // Redraws once files-edit has read the file icons (it may start after this mod).
     cx.spawn(async (cx) => { for (let i = 0; i < 100 && !fileIcons()?.ready(); i++) await cx.sleep(300); cx.notify(); });
+  }
+
+  // The meetings the calendar mod publishes as "calendar.alert", shown only while there is one:
+  // the meeting on now (green, with the time left) and the next one starting within 30 minutes
+  // (amber, counting down, and filled in amber from URGENT so it can't be missed). Either part
+  // opens the drawer on the calendar (the rail mod's), or closes it when it shows the calendar.
+  meetingAlert(t, stop) {
+    const alert = shared("calendar.alert"), now = Date.now();
+    const current = alert?.current?.find((e) => e.start <= now && now < e.end) ?? null;
+    const next = alert?.next && alert.next.start > now ? alert.next : null;
+    if (!current && !next) return null;
+    const root = layout(), px = (id) => find(root, id)?.size?.px;
+    const on = px("drawer") > 0 && px("drawer-calendar") !== 0;
+    const urgent = Boolean(next) && next.start - now <= URGENT;
+    const part = (id, e, color, when, first, filled) => h_flex().id(id).h_full().px(8).gap(6).items_center().min_w(0)
+      .when(filled, (el) => el.bg(t.ansi3)).hover((s) => s.bg(filled ? t.ansi3 : t.hover))
+      .tooltip(on ? "Close the calendar" : "Show today's meetings")
+      .on_mouse_down("left", stop).on_click(() => run(on ? "rail.toggle" : "rail.calendar"))
+      .child(first ? svg("mods/calendar/calendar.svg").size(14).flex_none().text_color(filled ? t.background : color) : div().flex_none().text_color(filled ? t.background : t.muted).child("Next"))
+      .child(div().min_w(0).max_w(170).truncate().font_medium().text_color(filled ? t.background : t.foreground).child(e.title))
+      .child(div().flex_none().font_semibold().text_color(filled ? t.background : color).child(when));
+    return h_flex().id("meeting-alert").h(28).flex_none().items_center().rounded(7).overflow_hidden()
+      .border_1().border_color(next ? t.ansi3 : t.ansi2).bg(on ? t.selected : t.raised).text_size(12.5)
+      .when(Boolean(current), (el) => el.child(part("meeting-now", current, t.ansi2, `${minutes(current.end - now)} left`, true, false)))
+      .when(Boolean(current && next), (el) => el.child(div().w(1).h(14).flex_none().bg(t.border)))
+      .when(Boolean(next), (el) => el.child(part("meeting-next", next, t.ansi3, `in ${minutes(next.start - now)}`, !current, urgent)));
   }
 
   // One tab per wheel notch. A touchpad or smooth-scrolling mouse sends many
@@ -189,6 +225,7 @@ export default class Tabs extends View {
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
         .children(shown.map(item)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
+      .child(this.meetingAlert(t, stop) ?? div())
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs-graph/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs-graph/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs-graph/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))))
