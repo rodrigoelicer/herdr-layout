@@ -20,6 +20,7 @@
 
 !/mods/
 /mods/*
+!/mods/agents-tree/
 !/mods/calendar/
 !/mods/docker/
 !/mods/files-edit/

@@ -1,0 +1,5 @@
+{
+  "name": "background-agents",
+  "version": "0.1.0",
+  "description": "Labels each Herdr terminal with the sub-agents its Claude session has running, so Herdr's tab bar can show how many are at work."
+}
