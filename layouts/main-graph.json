@@ -32,7 +32,7 @@
                 "mod": "spaces"
               },
               "size": {
-                "weight": 1
+                "px": 112
               },
               "min": 90
             },
@@ -48,32 +48,51 @@
               "min": 90
             },
             {
-              "id": "sidebar-files",
-              "type": "block",
-              "content": {
-                "mod": "files-edit",
-                "props": {
-                  "view": "tree"
-                }
-              },
+              "id": "sidebar-tools",
+              "type": "column",
+              "resizable": false,
               "size": {
-                "weight": 2
+                "px": 34
               },
-              "min": 42
-            },
-            {
-              "id": "sidebar-changes",
-              "type": "block",
-              "content": {
-                "mod": "git-changes",
-                "props": {
-                  "view": "list"
+              "min": 34,
+              "children": [
+                {
+                  "id": "sidebar-tools-tabs",
+                  "type": "block",
+                  "content": {
+                    "mod": "sidebar-tools"
+                  },
+                  "size": {
+                    "px": 34
+                  }
+                },
+                {
+                  "id": "sidebar-files",
+                  "type": "block",
+                  "content": {
+                    "mod": "files-edit",
+                    "props": {
+                      "view": "tree"
+                    }
+                  },
+                  "size": {
+                    "weight": 1
+                  }
+                },
+                {
+                  "id": "sidebar-changes",
+                  "type": "block",
+                  "content": {
+                    "mod": "git-changes",
+                    "props": {
+                      "view": "list"
+                    }
+                  },
+                  "size": {
+                    "px": 0
+                  }
                 }
-              },
-              "size": {
-                "weight": 1.5
-              },
-              "min": 42
+              ]
             }
           ]
         },
@@ -231,16 +250,6 @@
               },
               "size": {
                 "px": 100
-              }
-            },
-            {
-              "id": "status-ticket",
-              "type": "block",
-              "content": {
-                "mod": "ticket"
-              },
-              "size": {
-                "px": 128
               }
             },
             {

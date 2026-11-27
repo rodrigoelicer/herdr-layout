@@ -15,10 +15,10 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 | `mods/tabs-graph` | The tab bar, with Calendar and Docker buttons; Calendar always opens on today's meetings. A Git Graph tab shows the graph's icon and takes the keyboard when selected |
 | `mods/files-edit` | The sidebar's file tree, with Material Icon Theme's file icons (also on file tabs and in Git Changes), and an editor: a file opens in a tab of its own, or Cmd/Ctrl-click opens it beside the terminals. Unsaved edits are kept as drafts (in `.files-edit-drafts.json` here, which git ignores) through closing, quitting and reloads, and Cmd-W on an edited file asks first |
 | `mods/git-changes` | Source control in the sidebar: staged and unstaged lists, stage, unstage, discard, commit, and a diff tab; the header names the repo and branch, and the dialogs list the files |
+| `mods/sidebar-tools` | The Files and Changes tabs over the sidebar's last section, which shows one of the two at a time (the Changes tab counts the changed files). Pressing the open tab or the chevron folds the section to its tabs; the palette has "Show Files" and "Show Git Changes" |
 | `mods/docker` | A Docker panel: containers with their memory use, start, stop and restart, and compose up, optionally in groups per compose project (set up below) |
 | `mods/calendar` | Meetings from macOS Calendar (Google and Outlook accounts added in Internet Accounts), one day at a time with each meeting's details, an alert on the Calendar button from 30 minutes before, and a reminder with a sound 10 minutes before and as it starts |
 | `mods/memory` | A status-bar chip with macOS memory pressure, the share in use and swap, and a list of what is using memory (apps summed), with Stop for your own processes outside apps |
-| `mods/ticket` | A status-bar chip with the ticket named in the focused terminal's branch, which opens it (set up below) |
 | `claude-mods/reply-contrast` | A Claude Code mod, not a Herdr one: in the terminal transcript it frames each turn's final answer and dims the text written between tool calls (set up below) |
 | `mods/jwt` | A status-bar chip, Cmd-Shift-J and a palette entry ("Copy JWT") that copy an access token printed by a command you set (set up below) |
 | `mods/graph-chip` | A status-bar chip, Cmd-G and a palette entry ("Toggle Git Graph") that show the Git Graph section at the bottom and give it the keyboard, or hide it again and give the keyboard back to the terminal. While the graph is in a tab of its own in the space, they do nothing |
@@ -58,12 +58,6 @@ release in `mods/files-edit/material/` (license in `LICENSES/`). To move to anot
 run `scripts/update-file-icons.py [version]`, which downloads it from Open VSX, and commit
 the result.
 
-The ticket chip reads `tickets.json` in this folder, which git ignores: each ticket prefix
-and the link it opens, `{id}` standing for the ticket.
-
-```json
-{ "ABC": "https://linear.app/<workspace>/issue/{id}" }
-```
 
 The JWT chip reads `jwt.json` in this folder, which git ignores: the command whose standard
 output is the token, and the folder it runs in. A line it prints on standard error goes in

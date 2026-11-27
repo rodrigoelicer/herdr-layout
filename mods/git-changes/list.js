@@ -3,7 +3,7 @@
 // commit box. Clicking a file shows its diff in the space's diff tab (diff.js).
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Scrollbar } from "gpui-base";
-import { spaces, panes, focused, shared, exec, watchFolder, theme, window, layout, run, openOverlay, nextCommand } from "herdr";
+import { spaces, panes, focused, shared, setShared, exec, watchFolder, theme, window, layout, run, openOverlay, nextCommand } from "herdr";
 import { READ, LITERAL, icon, requestDiff, diffRequest, diffTitle } from "./common.js";
 
 // The file icons files-edit shares on globalThis (mods/files-edit/icons.js), since a mod can't
@@ -129,22 +129,13 @@ function find(node, id) {
 // The sidebar's rail goes by its width, as in the agents and spaces lists.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-// Folded, the section is only its header: the block is resized to HEAD px, and
-// unfolding gives back the size it had (kept in this copy's localStorage).
-const BLOCK = "sidebar-changes", HEAD = 42;
-const block = () => find(layout(), BLOCK);
-const folded = () => { const px = block()?.size?.px; return px !== undefined && px <= HEAD; };
-
-function fold() {
-  if (folded()) {
-    let size = null;
-    try { size = JSON.parse(localStorage.getItem("unfolded") ?? "null"); } catch { size = null; }
-    run("layout.resize", { id: BLOCK, ...(size?.px > HEAD ? { px: size.px } : { weight: size?.weight ?? 1.5 }) });
-  } else {
-    try { localStorage.setItem("unfolded", JSON.stringify(block()?.size ?? null)); } catch { /* unfolds to the default */ }
-    run("layout.resize", { id: BLOCK, px: HEAD });
-  }
-}
+// Git Changes shares a section with Files, under the sidebar-tools mod's tabs: this block is at
+// 0 px while the other tab is picked, and the section at the tabs' height (TABS_HEAD, that
+// mod's HEAD) while folded. Out of sight it still reads the repo, for the count on its tab
+// (COUNT, the number of changed files, written only when it changes: every write redraws every mod).
+const BLOCK = "sidebar-changes", SECTION = "sidebar-tools", TABS_HEAD = 34, COUNT = "git-changes.count";
+const px = (id) => find(layout(), id)?.size?.px;
+const hidden = () => px(BLOCK) === 0 || (px(SECTION) ?? Infinity) <= TABS_HEAD;
 
 // The space's diff tab: the one git-changes pane among its tabs.
 function diffPane(space) {
@@ -169,13 +160,13 @@ export class ChangesList {
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     // "git-changes.discard" and "git-changes.stage-all" answer the confirm dialogs; "git-changes.reveal" (Git Graph's
-    // Open Changes) unfolds the section.
+    // Open Changes) opens the section on this tab.
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "discard") this.discardConfirmed(cx);
         else if (command === "stage-all") this.stageAllConfirmed(cx);
-        else if (command === "reveal" && folded()) fold();
+        else if (command === "reveal") run("sidebar-tools.changes");
         cx.notify();
       }
     });
@@ -290,7 +281,11 @@ export class ChangesList {
         this.follow();
       } catch (e) { if (this.current(context)) this.error = String(e); }
       finally {
-        if (this.context === context) this.loading = false;
+        if (this.context === context) {
+          this.loading = false;
+          const count = new Set(this.files.map((f) => f.path)).size;
+          if (shared(COUNT) !== count) setShared(COUNT, count);
+        }
         cx.notify();
       }
     });
@@ -458,24 +453,18 @@ export class ChangesList {
     if (this.key() !== this.context?.key) this.refresh(cx);
     else this.refreshIfDue(cx);
     const t = theme();
-    const panel = v_flex().id("changes").size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
+    const panel = v_flex().id("changes").size_full().min_h(0).bg(t.chrome).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
       });
-    if (narrow()) return panel;
-    const closed = folded(), add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
-    const paths = new Set(this.files.map((f) => f.path)).size;
-    const head = h_flex().id("changes-head").px(12).h(HEAD - 1).pt(9).flex_none().items_center().gap(6).cursor_pointer()
-      .text_color(t.dim).hover(s => s.text_color(t.foreground))
-      .on_click(() => fold())
-      .child(svg(`mods/git-changes/chevron-${closed ? "right" : "down"}.svg`).size(12).flex_none())
-      .child(div().flex_none().text_size(11.5).font_medium().child("Git Changes"))
-      .child(div().id("changes-repo").flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
+    if (narrow() || hidden()) return panel;
+    const add = this.files.reduce((n, f) => n + f.add, 0), del = this.files.reduce((n, f) => n + f.del, 0);
+    // The repo and branch the lists show (they follow the focused terminal); the tab above names the section.
+    const head = h_flex().id("changes-head").px(14).h(26).flex_none().items_center().gap(6).text_size(11).text_color(t.dim)
+      .child(div().id("changes-repo").flex_1().min_w(0).truncate()
         .when(Boolean(this.root), (e) => e.tooltip(this.root).child(`${this.root.split(/[\\/]/).pop()}${this.branch ? ` · ${this.branch}` : ""}`)))
-      .when(paths > 0, (e) => e.child(div().text_size(11).text_color(t.dim).child(plural(paths, "file"))))
-      .when(add > 0, (e) => e.child(div().text_size(11).text_color(t.ansi2).child(`+${add}`)))
-      .when(del > 0, (e) => e.child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)));
-    if (closed) return panel.child(head);
+      .when(add > 0, (e) => e.child(div().text_color(t.ansi2).child(`+${add}`)))
+      .when(del > 0, (e) => e.child(div().text_color(t.ansi1).child(`−${del}`)));
     const staged = this.files.filter((f) => f.section === "staged"), changes = this.files.filter((f) => f.section === "changes");
     const enabled = Boolean(this.message.trim() && this.root && !this.busy && staged.length);
     const rows = [

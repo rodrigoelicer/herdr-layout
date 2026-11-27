@@ -90,22 +90,12 @@ function find(node, id) {
 // The sidebar's rail goes by its width, as in the agents and spaces lists.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-// Folded, the section is only its header: the block is resized to HEAD px, and
-// unfolding gives back the size it had (kept in this copy's localStorage).
-const BLOCK = "sidebar-files", HEAD = 42;
-const block = () => find(layout(), BLOCK);
-const folded = () => { const px = block()?.size?.px; return px !== undefined && px <= HEAD; };
-
-function fold() {
-  if (folded()) {
-    let size = null;
-    try { size = JSON.parse(localStorage.getItem("unfolded") ?? "null"); } catch { size = null; }
-    run("layout.resize", { id: BLOCK, ...(size?.px > HEAD ? { px: size.px } : { weight: size?.weight ?? 2 }) });
-  } else {
-    try { localStorage.setItem("unfolded", JSON.stringify(block()?.size ?? null)); } catch { /* unfolds to the default */ }
-    run("layout.resize", { id: BLOCK, px: HEAD });
-  }
-}
+// Files shares a section with Git Changes, under the sidebar-tools mod's tabs: this block is at
+// 0 px while the other tab is picked, and the section at the tabs' height (TABS_HEAD, that
+// mod's HEAD) while folded. Out of sight, the tree doesn't read the disk.
+const BLOCK = "sidebar-files", SECTION = "sidebar-tools", TABS_HEAD = 34;
+const px = (id) => find(layout(), id)?.size?.px;
+const hidden = () => px(BLOCK) === 0 || (px(SECTION) ?? Infinity) <= TABS_HEAD;
 
 export class Tree {
   init(cx) {
@@ -125,7 +115,7 @@ export class Tree {
     this.resolvePending();
     // An editor's unsaved dot or open file changed: the tree marks both.
     if (this.seen !== state.version) { this.seen = state.version; cx.notify(); }
-    if (!folded()) this.refreshIfDue(cx);
+    if (!hidden()) this.refreshIfDue(cx);
   }
 
   // Cmd-W / Cmd-Shift-W while the tree has the keyboard (keys.json's mod:files-edit) do what
@@ -389,16 +379,12 @@ export class Tree {
     this.openAsked();
     this.resolvePending();
     const t = theme();
-    const panel = v_flex().id("files-sidebar").size_full().min_h(0).bg(t.chrome).border_t(1).border_color(t.border).text_color(t.foreground).text_size(13);
-    if (narrow()) return panel;
-    const closed = folded();
-    const head = h_flex().id("files-head").px(12).h(HEAD - 1).pt(9).flex_none().items_center().gap(6).cursor_pointer()
-      .text_color(t.dim).hover(s => s.text_color(t.foreground))
-      .on_click(() => fold())
-      .child(svg(`mods/files-edit/chevron-${closed ? "right" : "down"}.svg`).size(12).flex_none())
-      .child(div().flex_none().text_size(11.5).font_medium().child("Files"))
-      .child(div().flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.dim).child(this.root ? baseName(this.root) : ""));
-    if (closed) return panel.child(head);
+    const panel = v_flex().id("files-sidebar").size_full().min_h(0).bg(t.chrome).text_color(t.foreground).text_size(13);
+    if (narrow() || hidden()) return panel;
+    // The folder the tree shows (it follows the focused terminal); the tab above names the section.
+    const head = h_flex().id("files-head").px(14).h(26).flex_none().items_center().text_size(11).text_color(t.dim)
+      .when(Boolean(this.root), (e) => e.tooltip(this.root))
+      .child(div().flex_1().min_w(0).truncate().child(this.root ? baseName(this.root) : ""));
     const here = this.editorHere(), shown = here ? state.editors.get(here.slot)?.file ?? null : null;
     const unsaved = new Set(state.drafts.keys());
     for (const e of state.editors.values()) if (e.dirty && e.file) unsaved.add(e.file);

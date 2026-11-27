@@ -30,8 +30,8 @@
 !/mods/jwt/
 !/mods/memory/
 !/mods/resume-chats/
+!/mods/sidebar-tools/
 !/mods/tabs-graph/
-!/mods/ticket/
 
 # Claude Code mods, loaded through CLAUDE_CODE_PLUGIN_DIRS (README).
 !/claude-mods/
