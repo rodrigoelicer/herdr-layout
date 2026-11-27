@@ -84,21 +84,17 @@ export default class Tabs extends View {
 
   // The Calendar button warns about meetings, from what the calendar mod publishes as
   // "calendar.alert": green while one is on, amber when one starts within 30 minutes, and
-  // split in two (on now, then next) when both. A part opens the panel on its meeting;
-  // clicking while the panel is open closes it, as the plain button does.
+  // split in two (on now, then next) when both. Either part does what the plain button does:
+  // opens the panel on today's meetings, or closes it when it is open.
   calendarButton(panelButton, on, t, stop) {
     const alert = shared("calendar.alert"), now = Date.now();
     const items = alert ? [...(alert.current ?? []), alert.next].filter(Boolean) : [];
     const current = items.find((e) => e.start <= now && now < e.end);
     const next = items.find((e) => e.start > now);
     if (!current && !next) return panelButton("calendar", "Calendar", "mods/calendar/calendar.svg");
-    const show = (e) => {
-      if (!on) setShared("calendar.show", { id: e.id, at: Date.now() });
-      this.togglePanel("calendar");
-    };
     const part = (id, e, color, when, first) => h_flex().id(id).h_full().px(8).gap(6).items_center().min_w(0)
-      .tooltip(on ? "Close the calendar" : "Show this meeting").hover((s) => s.bg(t.hover))
-      .on_mouse_down("left", stop).on_click(() => show(e))
+      .tooltip(on ? "Close the calendar" : "Show today's meetings").hover((s) => s.bg(t.hover))
+      .on_mouse_down("left", stop).on_click(() => this.togglePanel("calendar"))
       .child(first ? svg("mods/calendar/calendar.svg").size(14).flex_none().text_color(color) : div().flex_none().text_color(t.muted).child("Next"))
       .child(div().min_w(0).max_w(150).truncate().text_color(t.foreground).child(e.title))
       .child(div().flex_none().text_color(color).child(when));
@@ -132,8 +128,10 @@ export default class Tabs extends View {
     if (id === "graph") return this.toggleGraph();
     const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
     if (!panel || !body?.children?.some((c) => c.id === id)) return;
-    if (!panel.hidden && body.active === id) run("layout.hide", { id: "panel" });
-    else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
+    if (!panel.hidden && body.active === id) { run("layout.hide", { id: "panel" }); return; }
+    // The calendar always opens on today's meetings, whatever day or meeting it last showed.
+    if (id === "calendar") setShared("calendar.today", { at: Date.now() });
+    run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" });
   }
 
   // One tab per wheel notch. A touchpad or smooth-scrolling mouse sends many

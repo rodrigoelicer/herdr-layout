@@ -64,9 +64,8 @@ export default class Calendar extends View {
     this.detail = null; this.notesOpen = false; this.guestsOpen = false; this.copied = null;
     this.reminded = new Map(Object.entries((this.status && store("reminded")) || {}));
     this.alert = JSON.stringify(shared("calendar.alert") ?? null);
-    // The click that opened the panel may have asked for a meeting just before this copy started.
-    const asked = shared("calendar.show");
-    this.showSeen = asked && Date.now() - asked.at < 5000 ? null : asked?.at ?? null;
+    // A new copy already starts on today's list, so an earlier ask is done.
+    this.todaySeen = shared("calendar.today")?.at ?? null;
     if (checking()) return;
     if (this.status) cx.spawn(async (cx) => { for (;;) { if ((await nextCommand()) === "join") this.join(); cx.notify(); } });
     this.tick(cx);
@@ -88,13 +87,13 @@ export default class Calendar extends View {
     if (text !== this.alert) { this.alert = text; setShared("calendar.alert", alert); }
   }
 
-  // The tab bar's alert asks for a meeting by setting "calendar.show".
-  showAsked(cx) {
-    const asked = shared("calendar.show");
-    if (!asked || asked.at === this.showSeen || !this.data) return;
-    this.showSeen = asked.at;
-    const e = visible(this.data).find((x) => x.id === asked.id);
-    if (e) { this.offset = 0; this.openDetail(e, cx); }
+  // The tab bar's Calendar button sets "calendar.today" each time it opens the panel: back to
+  // today's list, from another day or a meeting's details.
+  todayAsked() {
+    const asked = shared("calendar.today");
+    if (!asked || asked.at === this.todaySeen) return;
+    this.todaySeen = asked.at;
+    this.offset = 0; this.detail = null;
   }
 
   read(cx, mode = "events", opts = {}) { cx.spawn(async () => { await read(mode, opts); }); }
@@ -153,7 +152,7 @@ export default class Calendar extends View {
     if (feed().at !== this.seen) this.reload(cx);
     const t = theme();
     if (this.status) { this.publish(Date.now()); return this.strip(t); }
-    this.showAsked(cx);
+    this.todayAsked();
     if (this.data?.status === "authorized") this.ensureDay(cx);
     return this.panel(t);
   }
