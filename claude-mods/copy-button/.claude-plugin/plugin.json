@@ -1,0 +1,5 @@
+{
+  "name": "copy-button",
+  "version": "0.1.0",
+  "description": "Terminal transcript: a copy button under each block of Claude's reply, copying its text clean, as /copy does."
+}
