@@ -89,8 +89,8 @@ export const ACCOUNTS = "x-apple.systempreferences:com.apple.Internet-Accounts-S
 export const hidden = () => new Set(shared("calendar.hidden") ?? []);
 
 // The chosen calendars' meetings, without declined ones. Canceled ones only with
-// `canceled`: the day list shows them struck through, while the status bar, the
-// reminders and the tab bar's alert never count them.
+// `canceled`: the day list shows them struck through, while the reminders and
+// the rail's alert never count them.
 export function visible(data, { canceled = false } = {}) {
   const off = hidden();
   return (data?.events ?? []).filter((e) => !off.has(e.calendar) && (canceled || !e.canceled) && e.response !== "declined");
@@ -118,7 +118,7 @@ export function nowAndNext(data, events, now) {
 
 export const ALERT = 30 * 60_000;
 
-// What the tab bar's Calendar button warns about ("calendar.alert"): the meetings on now
+// What the rail's Calendar button warns about ("calendar.alert"): the meetings on now
 // and the next one starting within ALERT. Only fields that don't change by the minute, so
 // the shared value changes when the meetings do, not on every tick; the button counts down.
 export function alertOf(data, now) {

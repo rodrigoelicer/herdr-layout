@@ -1,7 +1,7 @@
-// The Docker panel, one of the right drawer's tools (the rail mod picks them), under the space's
-// head (the project mod): this computer's containers grouped by compose project, the shown
-// space's project first, each with its state, published ports and memory, start / stop /
-// restart, a shell, and its logs. Docker is asked every few seconds while the panel is on screen.
+// The Docker panel, one of the right drawer's tools (the rail mod picks them): this computer's
+// containers grouped by compose project, the shown space's project first (the project mod
+// says which), each with its state, published ports and memory, start / stop / restart, a
+// shell, and its logs. Docker is asked every few seconds while the panel is on screen.
 //
 // A second copy sits in the status bar (props {view: "health"}, 0 px wide) and, while the
 // panel is off screen, reads the containers every HEALTH_EVERY to publish "docker.health":

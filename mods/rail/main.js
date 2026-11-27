@@ -1,25 +1,30 @@
 // The rail on the window's right edge: Files, Changes and, in a space whose project has a compose
-// project (the project mod publishes "project.spaces"), Docker. Each opens the drawer beside the
-// rail on that tool; pressing the open one closes the drawer. Changes counts the changed files
-// ("git-changes.count") and Docker's dot is its compose project's worst state ("docker.health"),
-// so both read with the drawer closed.
+// project (the project mod publishes "project.spaces"), Docker; and, apart at the bottom since it
+// is the same in every space, Calendar. Each opens the drawer beside the rail on that tool;
+// pressing the open one closes the drawer. Changes counts the changed files ("git-changes.count"),
+// Docker's dot is its compose project's worst state ("docker.health") and Calendar shows a meeting
+// on now (a green dot) and the minutes to the next one within 30 ("calendar.alert", amber from
+// URGENT), so all three read with the drawer closed.
 //
-// The drawer is a column ("drawer" in the layout) under the space's head (the project mod), with
-// one block per tool: the picked one fills it and the others are at 0 px, as is the whole drawer
+// The drawer is a column ("drawer" in the layout) with one block per tool: the picked one fills
+// it and the others are at 0 px, as is the whole drawer
 // while closed, never hidden, because Herdr starts a copy only once it shows and a hidden one
 // hears no commands: so Git Changes keeps reading its repo for the count. Each space remembers
 // whether its drawer was open and on which tool. Commands (also in the palette): `rail.files`,
-// `rail.changes`, `rail.docker` (open on that tool) and `rail.toggle`.
+// `rail.changes`, `rail.docker`, `rail.calendar` (open on that tool) and `rail.toggle`.
 import { View, div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { layout, run, theme, nextCommand, checking, shared, spaces } from "herdr";
 
-const DRAWER = "drawer", WIDTH = 368;
+const DRAWER = "drawer", WIDTH = 368, URGENT = 5 * 60_000;
 const TOOLS = [
   { id: "drawer-files", command: "files", label: "Files", icon: "mods/files-edit/folder.svg" },
   { id: "drawer-changes", command: "changes", label: "Changes", icon: "mods/git-changes/changes.svg" },
   { id: "drawer-docker", command: "docker", label: "Docker", icon: "mods/docker/docker.svg" },
+  { id: "drawer-calendar", command: "calendar", label: "Calendar", icon: "mods/calendar/calendar.svg", bottom: true },
 ];
+// "12 min", "1 h 5 min", as the calendar writes a countdown.
+const span = (ms) => { const m = Math.max(1, Math.round(ms / 60_000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
 
 const find = (node, id) => (node?.id === id ? node : (node?.children ?? []).reduce((found, child) => found ?? find(child, id), null));
 const sizeOf = (id) => find(layout(), id)?.size;
@@ -59,6 +64,8 @@ export default class Rail extends View {
     this.drawers = load("drawers", {});
     if (!this.drawers || typeof this.drawers !== "object" || Array.isArray(this.drawers)) this.drawers = {};
     if (checking()) return;
+    // Calendar's countdown.
+    cx.timer.every(15_000, (cx) => { if (shared("calendar.alert")) cx.notify(); });
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand(), tool = TOOLS.find((t) => t.command === command);
@@ -103,10 +110,15 @@ export default class Rail extends View {
     const count = Number(shared("git-changes.count")) || 0;
     const project = compose(space), health = project ? shared("docker.health")?.[project] ?? null : null;
     const dot = { failing: t.ansi1, starting: t.ansi3, running: t.ansi2 }[health?.state] ?? t.dim;
+    const now = Date.now(), alert = shared("calendar.alert");
+    const meeting = alert?.current?.find((e) => e.start <= now && now < e.end) ?? null;
+    const next = alert?.next && alert.next.start > now ? alert.next : null;
+    const meetings = [meeting && `${meeting.title}: ${span(meeting.end - now)} left`, next && `${next.title} in ${span(next.start - now)}`].filter(Boolean).join(" · ");
     const button = (tool) => {
       const active = on === tool;
       const tip = tool.command === "changes" && count ? `Changes: ${count} file${count === 1 ? "" : "s"}`
         : tool.command === "docker" && health ? `Docker: ${health.up} of ${health.total} containers running`
+        : tool.command === "calendar" && meetings ? `Calendar: ${meetings}`
         : tool.label;
       return div().id(`rail-${tool.command}`).relative().size(32).flex_none().flex().items_center().justify_center().rounded(7)
         .cursor_pointer().bg(active ? t.selected : t.chrome).text_color(active ? t.foreground : t.dim)
@@ -118,8 +130,20 @@ export default class Rail extends View {
           .flex().items_center().justify_center().rounded(7).bg(t.accent).text_size(9.5).font_semibold().text_color(t.background)
           .child(count > 99 ? "99+" : String(count))))
         .when(tool.command === "docker", (e) => e.child(div().absolute().bottom(4).right(4).size(9).rounded(5)
-          .bg(dot).border_2().border_color(active ? t.selected : t.chrome)));
+          .bg(dot).border_2().border_color(active ? t.selected : t.chrome)))
+        .when(tool.command === "calendar" && Boolean(meeting), (e) => e.child(div().absolute().bottom(4).right(4).size(9).rounded(5)
+          .bg(t.ansi2).border_2().border_color(active ? t.selected : t.chrome)))
+        .when(tool.command === "calendar" && Boolean(next), (e) => {
+          const urgent = next.start - now <= URGENT, mins = Math.max(1, Math.round((next.start - now) / 60_000));
+          return e.child(div().absolute().top(0).right(-2).min_w(15).h(14).px(3).flex().items_center().justify_center().rounded(7)
+            .bg(urgent ? t.ansi3 : t.raised).border_1().border_color(urgent ? t.ansi3 : t.border)
+            .text_size(9.5).font_semibold().text_color(urgent ? t.background : t.foreground).child(`${mins}m`));
+        });
     };
-    return v_flex().size_full().pt(8).gap(6).items_center().bg(t.chrome).children(offered(space).map(button));
+    const tools = offered(space);
+    return v_flex().size_full().pt(8).pb(8).gap(6).items_center().bg(t.chrome)
+      .children(tools.filter((tool) => !tool.bottom).map(button))
+      .child(div().flex_1())
+      .children(tools.filter((tool) => tool.bottom).map(button));
   }
 }

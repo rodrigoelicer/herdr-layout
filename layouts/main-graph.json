@@ -161,16 +161,6 @@
               "resizable": false,
               "children": [
                 {
-                  "id": "drawer-head",
-                  "type": "block",
-                  "content": {
-                    "mod": "project"
-                  },
-                  "size": {
-                    "px": 46
-                  }
-                },
-                {
                   "id": "drawer-files",
                   "type": "block",
                   "content": {
@@ -201,6 +191,16 @@
                   "type": "block",
                   "content": {
                     "mod": "docker"
+                  },
+                  "size": {
+                    "px": 0
+                  }
+                },
+                {
+                  "id": "drawer-calendar",
+                  "type": "block",
+                  "content": {
+                    "mod": "calendar"
                   },
                   "size": {
                     "px": 0
@@ -254,13 +254,10 @@
               }
             },
             {
-              "id": "status-calendar",
+              "id": "status-project",
               "type": "block",
               "content": {
-                "mod": "calendar",
-                "props": {
-                  "view": "status"
-                }
+                "mod": "project"
               },
               "size": {
                 "px": 120
@@ -280,23 +277,23 @@
               }
             },
             {
-              "id": "status-resume",
+              "id": "status-calendar",
               "type": "block",
               "content": {
-                "mod": "resume-chats"
+                "mod": "calendar",
+                "props": {
+                  "view": "status"
+                }
               },
               "size": {
                 "px": 0
               }
             },
             {
-              "id": "status-project",
+              "id": "status-resume",
               "type": "block",
               "content": {
-                "mod": "project",
-                "props": {
-                  "view": "commands"
-                }
+                "mod": "resume-chats"
               },
               "size": {
                 "px": 0
