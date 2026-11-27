@@ -62,6 +62,8 @@ export default class Tabs extends View {
     // The tab held down: { id, from, startX, grabX, x, moving }; `over` is the tab under the pointer.
     this.drag = null;
     this.over = null;
+    // The tab a middle press started on; its release there closes it.
+    this.middle = null;
     this.scroll = ScrollHandle.new();
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
@@ -235,6 +237,9 @@ export default class Tabs extends View {
           if (hovered) this.over = c.id; else if (this.over === c.id) this.over = null;
           cx.notify();
         })
+        // Middle click closes the tab, as in a browser: pressed and released on the same tab.
+        .on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); this.middle = c.id; })
+        .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); if (this.middle === c.id) run("tab.close", { id: c.id }); this.middle = null; })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
         .when(Boolean(side), el => el.child(div().absolute().top(4).bottom(4).w(2).rounded(1).bg(t.accent)
           .when(side === "left", m => m.left(-3)).when(side === "right", m => m.right(-3))))
