@@ -28,8 +28,6 @@ function paneFrame(node) {
   return null;
 }
 
-const findNode = (node, id) => (node?.id === id ? node : (node?.children ?? []).reduce((found, child) => found ?? findNode(child, id), null));
-
 function location(folder) {
   if (folder) return { cwd: folder, on: null };
   const space = spaces().find((s) => s.active), f = focused();
@@ -180,13 +178,15 @@ export class Graph {
     this.handle = cx.focus_handle();
     this.listScroll = VirtualListScrollHandle.new();
     this.find = new Find(this);
-    // "git-graph.find" opens the find bar; "git-graph.focus" gives the graph the
-    // keyboard (the tab bar sends it when the graph takes the work area).
+    // "git-graph.find" opens the find bar; "focus" gives the graph the keyboard. Herdr sends it
+    // when pane.go moves onto this copy (mod.json makes it focusable) or a popup over it closes,
+    // and the tab bar when a graph's tab is selected: every copy hears that, and only the one
+    // in the shown tab takes it.
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "find" && this.state === "ready") this.find.show(cx);
-        else if (command === "focus") this.handle.focus();
+        else if (command === "focus" && (!this.folder || this.ownTab === focused()?.tab)) this.takeKeyboard(cx);
         cx.notify();
       }
     });
@@ -198,6 +198,9 @@ export class Graph {
     cx.timer.every(15000, (cx) => { if (!this.watching || this.state === "workspace") this.refresh(cx, true, true); this.warm(cx); check(); });
     check();
   }
+
+  // A frame later: a handle focused before its tab is drawn doesn't take the keyboard.
+  takeKeyboard(cx) { cx.timer.after(30, () => this.handle.focus()); }
 
   key() { return JSON.stringify(location(this.folder)); }
 
@@ -619,8 +622,6 @@ export class Graph {
       // The Files tree takes the request (files-edit/common.js reads this key) and clears it.
       const ask = { file: full, root, on, beside: Boolean(beside), n: Date.now() };
       setShared("files-edit.ask", ask);
-      // The full-width graph covers the tabs: show them, as the Git button does.
-      if (findNode(layout(), "work-view")?.active === "graph") run("layout.select", { stack: "work-view", child: "work-body" });
       // No Files tree running took it: open the editor in a tab directly.
       cx.timer.after(1500, () => {
         if (shared("files-edit.ask")?.n !== ask.n) return;
@@ -1022,6 +1023,12 @@ export class Graph {
 
   render(cx) {
     if (this.key() !== this.context) this.refresh(cx);
+    // A copy in a tab of its own (the tab bar's Git button opens one per repository) learns its
+    // tab on its first frame, which is when that tab is shown, and takes the keyboard then.
+    if (this.folder && this.ownTab === undefined) {
+      this.ownTab = focused()?.tab ?? null;
+      this.takeKeyboard(cx);
+    }
     const changed = shared("git-graph.changed");
     const savedCols = shared("git-graph.columns"), seen = JSON.stringify(savedCols ?? null);
     if (!this.drag && seen !== this.seenCols) { this.seenCols = seen; this.cols = withDefaults(savedCols); }

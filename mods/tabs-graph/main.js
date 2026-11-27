@@ -1,7 +1,7 @@
 // Modified from Herdr's built-in `tabs` mod (Apache License 2.0, see LICENSES/Apache-2.0.txt).
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, focused, keys } from "herdr";
+import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, nextCommand, focused, keys, exec } from "herdr";
 
 // The key bound to a command in keys.json, in any section, drawn as macOS draws it
 // (⌘G) or as "Ctrl+G" elsewhere; "" when nothing binds it.
@@ -35,6 +35,24 @@ function find(node, id) {
   return null;
 }
 
+// A tab whose pane is the git graph (opened by toggleGraph).
+const isGraphTab = (tab) => panes().some((p) => p.tab === tab.id && p.mod === "git-graph");
+
+// The folder the graph shows: the focused terminal's, else the first one in the space that
+// has a folder, else the space's own.
+function graphFolder(space) {
+  const f = focused(), tabs = new Set(space.tabs.map((t) => t.id));
+  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
+  return pane?.cwd || f?.cwd || panes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || space.folder;
+}
+
+// A folder's repository top, so terminals in different subfolders of one repository share a
+// graph tab; the folder itself when it isn't in one.
+async function repoRoot(folder) {
+  const r = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder }).catch(() => null);
+  return r?.code === 0 && r.stdout.trim() ? r.stdout.trim() : folder;
+}
+
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 
@@ -58,7 +76,7 @@ export default class Tabs extends View {
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
-    // Keys open a panel as its button does: "cmd-g": "tabs-graph.graph" in keys.json.
+    // Keys open a panel or the graph's tab as its button does: "cmd-g": "tabs-graph.graph" in keys.json.
     cx.spawn(async (cx) => { for (;;) { this.togglePanel(await nextCommand()); cx.notify(); } });
     // The Calendar button's countdown.
     cx.timer.every(15_000, (cx) => { if (shared("calendar.alert")) cx.notify(); });
@@ -91,23 +109,30 @@ export default class Tabs extends View {
       .when(Boolean(next), (el) => el.child(part("cal-alert-next", next, t.ansi3, `in ${minutes(next.start - now)}`, !current)));
   }
 
-  // The graph is not a side panel: it takes the whole work area (the
-  // "work-view" stack in layouts/main-graph.json), in place of the terminals.
-  // The keyboard moves with it, or keys keep going to the terminal hidden behind the graph.
-  showGraph(on) {
-    run("layout.select", { stack: "work-view", child: on ? "graph" : "work-body" });
-    const pane = focused()?.pane;
-    if (on) run("git-graph.focus");
-    else if (pane) run("pane.focus", { pane });
+  // The graph is not a side panel: it opens in a tab of its own, one per repository in each
+  // space, named after it. From any other tab the button selects that repository's graph tab,
+  // opening it the first time; from a graph tab it goes back to the tab it came from.
+  async toggleGraph() {
+    const space = spaces().find((s) => s.active), current = space?.tabs.find((t) => t.active);
+    if (!space) return;
+    if (current && isGraphTab(current)) {
+      const back = space.tabs.find((t) => t.id === this.graphFrom && t.id !== current.id);
+      if (back) run("tab.select", { id: back.id }); else run("tab.prev");
+      return;
+    }
+    const folder = await repoRoot(graphFolder(space));
+    const name = `Git · ${folder.replace(/\/+$/, "").split("/").pop() || folder}`;
+    const open = space.tabs.find((t) => t.name === name && isGraphTab(t));
+    this.graphFrom = current?.id ?? null;
+    if (open) run("tab.select", { id: open.id });
+    else run("tab.new", { name, space: space.id, mod: "git-graph", props: { folder } });
   }
 
   togglePanel(id) {
-    const root = layout(), view = find(root, "work-view"), graphOn = view?.active === "graph";
-    if (id === "graph") return this.showGraph(!graphOn);
-    const panel = find(root, "panel"), body = find(root, "panel-body");
+    if (id === "graph") return this.toggleGraph();
+    const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
     if (!panel || !body?.children?.some((c) => c.id === id)) return;
-    if (graphOn) this.showGraph(false);
-    if (!graphOn && !panel.hidden && body.active === id) run("layout.hide", { id: "panel" });
+    if (!panel.hidden && body.active === id) run("layout.hide", { id: "panel" });
     else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
   }
 
@@ -170,6 +195,8 @@ export default class Tabs extends View {
     const active = shown.findIndex(tab => tab.active);
     const selected = shown[active]?.id;
     if (selected !== this.selected || active !== this.selectedIndex) {
+      // A graph's tab selected by any means (its tab, a key, the Git button) gives it the keyboard.
+      if (selected !== this.selected && active >= 0 && isGraphTab(shown[active])) run("git-graph.focus");
       this.selected = selected;
       this.selectedIndex = active;
       if (active >= 0) this.scroll.scroll_to_item(active);
@@ -196,6 +223,7 @@ export default class Tabs extends View {
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .when(lead?.mod === "files-edit", el => el.child(svg("mods/files-edit/file.svg").size(14).text_color(t.muted)))
         .when(lead?.mod === "git-changes", el => el.child(svg("mods/git-changes/changes.svg").size(14).text_color(t.muted)))
+        .when(lead?.mod === "git-graph", el => el.child(svg("mods/git-graph/icons/graph.svg").size(14).text_color(t.muted)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
         .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
@@ -207,18 +235,13 @@ export default class Tabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const graphOn = find(root, "work-view")?.active === "graph";
+    const graphOn = active >= 0 && isGraphTab(shown[active]);
     const openPanel = panel && !panel.hidden ? body?.active ?? null : null;
-    // The graph's "Show in Changes panel" opens the side panel, which sits behind
-    // the full graph: bring the terminals back so it shows. A space switch's own
-    // restore (before syncPanel records the new space, or while pending) is not that.
-    if (graphOn && openPanel && openPanel !== this.openPanel && this.space === space?.id && !this.pending) this.showGraph(false);
-    this.openPanel = openPanel;
     // Calendar and Docker are always offered, so their panels are remembered per space like the others.
     const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "calendar", "docker"];
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
-      const on = id === "graph" ? graphOn : !graphOn && openPanel === id;
+      const on = id === "graph" ? graphOn : openPanel === id;
       const key = shortcut(`tabs-graph.${id}`);
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
         .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
@@ -234,7 +257,7 @@ export default class Tabs extends View {
         .children(shown.map(item)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
       .child(panelButton("graph", "Git Graph", "mods/git-graph/icons/graph.svg"))
-      .child(this.calendarButton(panelButton, !graphOn && openPanel === "calendar", t, stop))
+      .child(this.calendarButton(panelButton, openPanel === "calendar", t, stop))
       .child(panelButton("docker", "Docker", "mods/docker/docker.svg"))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs-graph/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs-graph/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))

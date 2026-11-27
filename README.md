@@ -8,11 +8,11 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 
 | Path | What it is |
 | --- | --- |
-| `layouts/main-graph.json` | The main layout, with a full-width Git Graph that takes the place of the terminals (Cmd-G or the Git Graph button) |
+| `layouts/main-graph.json` | The main layout: the tab bar, the sidebar's lists, a side panel (Calendar, Docker) and the status bar's chips |
 | `themes/atom-one-dark-cursor.json` | Atom One Dark, matched to Cursor's colours |
 | `keys.json`, `settings.json` | Key bindings and app settings |
 | `mods/git-graph` | [herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) with local changes (below) |
-| `mods/tabs-graph` | The tab bar, with Git Graph, Calendar and Docker buttons |
+| `mods/tabs-graph` | The tab bar, with Git Graph, Calendar and Docker buttons. Git Graph (or Cmd-G) opens the graph in a tab of its own, one per repository in each space, named "Git · repo"; pressed on that tab, it goes back to the tab you came from |
 | `mods/files-edit` | The sidebar's file tree and an editor: a file opens in a tab of its own, or Cmd/Ctrl-click opens it beside the terminals. Unsaved edits are kept as drafts (in `.files-edit-drafts.json` here, which git ignores) through closing, quitting and reloads, and Cmd-W on an edited file asks first |
 | `mods/git-changes` | Source control in the sidebar: staged and unstaged lists, stage, unstage, discard, commit, and a diff tab; the header names the repo and branch, and the dialogs list the files |
 | `mods/docker` | A Docker panel: containers with their memory use, start, stop and restart, and compose up, optionally in groups per compose project (set up below) |
@@ -32,6 +32,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 - ↑ and ↓ move the selected commit.
 - An open button on each changed file, which opens it in `files-edit`.
 - "Open Changes" goes to `git-changes` in the sidebar.
+- Lives in a tab of its own (opened by `tabs-graph`), which takes the keyboard whenever it is shown.
 
 ## Setting up on a Mac
 

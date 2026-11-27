@@ -32,9 +32,7 @@ export function openDialog(action, ctx) {
   return true;
 }
 
-// The changes list sits in the sidebar (git-changes): leave the graph for the terminals
-// (tabs-graph's toggle passes the keyboard back too) and unfold that section.
+// The changes list sits in the sidebar (git-changes), beside the graph's tab: unfold that section.
 export function showChanges() {
-  run("tabs-graph.graph");
   run("git-changes.reveal");
 }
