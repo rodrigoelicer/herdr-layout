@@ -35,6 +35,9 @@ function find(node, id) {
   return null;
 }
 
+// A tab whose pane is the git graph (moved there from its section at the bottom).
+const isGraphTab = (tab) => panes().some((p) => p.tab === tab.id && p.mod === "git-graph");
+
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 
@@ -155,6 +158,8 @@ export default class Tabs extends View {
     const active = shown.findIndex(tab => tab.active);
     const selected = shown[active]?.id;
     if (selected !== this.selected || active !== this.selectedIndex) {
+      // A graph's tab selected by any means (its tab, a key) gives it the keyboard.
+      if (selected !== this.selected && active >= 0 && isGraphTab(shown[active])) run("git-graph.focus-tab");
       this.selected = selected;
       this.selectedIndex = active;
       if (active >= 0) this.scroll.scroll_to_item(active);
@@ -181,6 +186,7 @@ export default class Tabs extends View {
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .when(lead?.mod === "files-edit", el => el.child(svg("mods/files-edit/file.svg").size(14).text_color(t.muted)))
         .when(lead?.mod === "git-changes", el => el.child(svg("mods/git-changes/changes.svg").size(14).text_color(t.muted)))
+        .when(lead?.mod === "git-graph", el => el.child(svg("mods/git-graph/icons/graph.svg").size(14).text_color(t.muted)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
         .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))

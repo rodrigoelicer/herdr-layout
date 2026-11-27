@@ -12,7 +12,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 | `themes/atom-one-dark-cursor.json` | Atom One Dark, matched to Cursor's colours |
 | `keys.json`, `settings.json` | Key bindings and app settings |
 | `mods/git-graph` | [herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) with local changes (below) |
-| `mods/tabs-graph` | The tab bar, with Calendar and Docker buttons; Calendar always opens on today's meetings |
+| `mods/tabs-graph` | The tab bar, with Calendar and Docker buttons; Calendar always opens on today's meetings. A Git Graph tab shows the graph's icon and takes the keyboard when selected |
 | `mods/files-edit` | The sidebar's file tree and an editor: a file opens in a tab of its own, or Cmd/Ctrl-click opens it beside the terminals. Unsaved edits are kept as drafts (in `.files-edit-drafts.json` here, which git ignores) through closing, quitting and reloads, and Cmd-W on an edited file asks first |
 | `mods/git-changes` | Source control in the sidebar: staged and unstaged lists, stage, unstage, discard, commit, and a diff tab; the header names the repo and branch, and the dialogs list the files |
 | `mods/docker` | A Docker panel: containers with their memory use, start, stop and restart, and compose up, optionally in groups per compose project (set up below) |
@@ -21,7 +21,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 | `mods/ticket` | A status-bar chip with the ticket named in the focused terminal's branch, which opens it (set up below) |
 | `claude-mods/reply-contrast` | A Claude Code mod, not a Herdr one: in the terminal transcript it frames each turn's final answer and dims the text written between tool calls (set up below) |
 | `mods/jwt` | A status-bar chip, Cmd-Shift-J and a palette entry ("Copy JWT") that copy an access token printed by a command you set (set up below) |
-| `mods/graph-chip` | A status-bar chip, Cmd-G and a palette entry ("Toggle Git Graph") that show the Git Graph section at the bottom and give it the keyboard, or hide it again and give the keyboard back to the terminal |
+| `mods/graph-chip` | A status-bar chip, Cmd-G and a palette entry ("Toggle Git Graph") that show the Git Graph section at the bottom and give it the keyboard, or hide it again and give the keyboard back to the terminal. While the graph is in a tab of its own in the space, they do nothing |
 | `mods/agent-task` | A status-bar chip, Cmd-Shift-U and a palette entry ("Run agent task") that open a tab with an agent already working on a first message you set, such as a Claude skill; it stays a normal agent tab, so you can ask it for changes (set up below) |
 
 ### Local changes to git-graph
@@ -34,6 +34,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 - An open button on each changed file, which opens it in `files-edit`.
 - "Open Changes" goes to `git-changes` in the sidebar.
 - A Hide button in the toolbar when the layout names the node it sits in (`props.hides`), as the bottom section does; the keyboard goes back to the terminal.
+- Beside it, Move to a tab: hides the section and opens the graph in a tab of its own, next to the agents' tabs, on the repository it shows (`Git · repo`); closing that tab is how it goes away.
 
 ## Setting up on a Mac
 
