@@ -14,8 +14,10 @@
 command -v hc >/dev/null 2>&1 || exit 0
 input=$(cat)
 field() { printf '%s' "$input" | plutil -extract "$1" raw -o - - 2>/dev/null; }
-# A transcript line's model, never Claude's "<synthetic>" placeholder.
-models() { grep -o '"model":"[^"<]*"' | sed 's/.*:"\(.*\)"$/\1/'; }
+# The model of each answer in a transcript (never Claude's "<synthetic>" placeholder): only an
+# answer's own field, not a tool argument or a request record that also says "model".
+ANSWER_MODEL='"message":{"model":"[^"<]*"'
+model_of() { sed 's/.*:"\(.*\)"$/\1/'; }
 
 term=$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null) || exit 0
 # Only the terminal's own program, not a `claude` that something inside it started.
@@ -23,7 +25,7 @@ term=$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null) || exit 0
 
 transcript=$(field transcript_path)
 label_model() {
-  model=$(tail -c 300000 "$transcript" 2>/dev/null | models | tail -1)
+  model=$(tail -c 300000 "$transcript" 2>/dev/null | grep -o "$ANSWER_MODEL" | tail -1 | model_of)
   [ -n "$model" ] && hc label "$HC_TERMINAL_ID" "claude.model=$model" >/dev/null 2>&1
 }
 
@@ -33,24 +35,22 @@ case "$(field hook_event_name)" in
     [ -n "$id" ] || exit 0
     hc label "$HC_TERMINAL_ID" "claude.agent.$id=$(date +%s)|$(field agent_type | tr -d '\n\r|')" >/dev/null 2>&1
     label_model
-    # The rest waits detached, so the agent's start isn't held up; a late write is harmless,
-    # since the panel reads these only beside the agent's own label. The description is in a
-    # meta file Claude writes beside the session's transcript: around the start for a
-    # background agent, only at the end for a foreground one. The model is on the first answer
-    # in the agent's own transcript (the meta file's names an alias or the session's default).
+    # The rest waits detached, so the agent's start isn't held up, and writes only while the
+    # agent is still listed. The description is in a meta file Claude writes beside the
+    # session's transcript: around the start for a background agent, only at the end for a
+    # foreground one. The model is on the first answer in the agent's own transcript (the meta
+    # file names an alias, or the session's model).
     dir="${transcript%.jsonl}/subagents"
     (
+      listed() { hc get "$HC_TERMINAL_ID" --json 2>/dev/null | grep -q "\"claude.agent.$id\""; }
       tries=0
       while [ ! -f "$dir/agent-$id.meta.json" ] && [ "$tries" -lt 50 ]; do sleep 0.2; tries=$((tries + 1)); done
-      meta="$dir/agent-$id.meta.json"
-      if [ -f "$meta" ] && [ "$(plutil -extract finished raw -o - "$meta" 2>/dev/null)" != "true" ]; then
-        desc=$(plutil -extract description raw -o - "$meta" 2>/dev/null) &&
-          hc label "$HC_TERMINAL_ID" "claude.agentdesc.$id=$(printf '%s' "$desc" | tr -d '\n\r' | cut -c1-80)"
-      fi
+      desc=$(plutil -extract description raw -o - "$dir/agent-$id.meta.json" 2>/dev/null) && listed &&
+        hc label "$HC_TERMINAL_ID" "claude.agentdesc.$id=$(printf '%s' "$desc" | tr -d '\n\r' | cut -c1-80)"
       tries=0
       while [ "$tries" -lt 120 ]; do
-        model=$(grep -m1 -o '"model":"[^"<]*"' "$dir/agent-$id.jsonl" 2>/dev/null | models)
-        if [ -n "$model" ]; then hc label "$HC_TERMINAL_ID" "claude.agentmodel.$id=$model"; break; fi
+        model=$(grep -m1 -o "$ANSWER_MODEL" "$dir/agent-$id.jsonl" 2>/dev/null | model_of)
+        if [ -n "$model" ]; then listed && hc label "$HC_TERMINAL_ID" "claude.agentmodel.$id=$model"; break; fi
         sleep 0.5; tries=$((tries + 1))
       done
     ) </dev/null >/dev/null 2>&1 &
