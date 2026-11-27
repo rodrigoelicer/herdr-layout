@@ -21,6 +21,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 | `mods/ticket` | A status-bar chip with the ticket named in the focused terminal's branch, which opens it (set up below) |
 | `claude-mods/reply-contrast` | A Claude Code mod, not a Herdr one: in the terminal transcript it frames each turn's final answer and dims the text written between tool calls (set up below) |
 | `mods/jwt` | A status-bar chip, Cmd-Shift-J and a palette entry ("Copy JWT") that copy an access token printed by a command you set (set up below) |
+| `mods/agent-task` | A status-bar chip, Cmd-Shift-U and a palette entry ("Run agent task") that open a tab with an agent already working on a first message you set, such as a Claude skill; it stays a normal agent tab, so you can ask it for changes (set up below) |
 
 ### Local changes to git-graph
 
@@ -61,6 +62,15 @@ the toast. Without the file the chip stays empty.
 
 ```json
 { "dir": "~/code/my-app", "command": ["just", "local", "token"] }
+```
+
+The agent task chip reads `agent-task.json` in this folder, which git ignores: the first
+message (`task`, here a Claude Code skill), the folder the agent starts in, the tab's name
+and the chip's label. `argv` picks the agent and defaults to `["claude"]`. Without the file
+the chip stays empty.
+
+```json
+{ "label": "Update", "name": "Weekly update", "dir": "~/code/my-app", "task": "/weekly-update" }
 ```
 
 The Claude Code mods load in every Claude session once Claude Code is pointed at them, in

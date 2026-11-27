@@ -19,6 +19,7 @@
     "cmd-p": "mod.open:picker",
     "cmd-shift-p": "app.palette",
     "cmd-shift-j": "jwt.copy",
+    "cmd-shift-u": "agent-task.run",
     "cmd-,": "app.settings",
     "cmd-d": "pane.split:right",
     "cmd-shift-d": "pane.split:down",

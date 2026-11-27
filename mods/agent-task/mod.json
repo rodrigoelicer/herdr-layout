@@ -1,0 +1,4 @@
+{
+  "place": "none",
+  "palette": [{ "title": "Run agent task", "command": "agent-task.run", "words": "claude agent prompt task update weekly semanal resumen report" }]
+}

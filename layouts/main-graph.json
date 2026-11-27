@@ -234,6 +234,16 @@
               }
             },
             {
+              "id": "status-agent-task",
+              "type": "block",
+              "content": {
+                "mod": "agent-task"
+              },
+              "size": {
+                "px": 92
+              }
+            },
+            {
               "id": "status-memory",
               "type": "block",
               "content": {
