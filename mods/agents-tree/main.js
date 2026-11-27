@@ -88,10 +88,6 @@ const claudeKey = () => terminals()
   .map((k) => Object.entries(k.labels ?? {}).filter(([key]) => key.startsWith("claude.agent") || key === MODEL).map(([key, value]) => (key === MODEL ? `${key}=${value}` : key)).join(","))
   .join("|");
 
-// The tree lines joining sub-agents to their parent: Atom One Dark's orange, which the theme
-// doesn't name.
-const TREE_LINE = "#d19a66";
-
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 // A sub-agent without a pane isn't in agents(): its raw word, error counting as
 // blocked. It's never done: it reports to its parent, and the parent's done is the news.
@@ -262,7 +258,7 @@ export default class Agents extends View {
       .on_click(() => (k.claude ? run("pane.focus", { terminal: k.owner }) : this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
       .when(k.claude, (el) => el.tooltip(`${k.type} sub-agent${k.model ? ` on ${modelName(k.model)}` : ""}, running for ${ran}`))
       .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
-        .when(Boolean(l), el => el.border_l(1.5).border_color(TREE_LINE))
+        .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
