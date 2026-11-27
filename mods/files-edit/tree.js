@@ -1,10 +1,11 @@
 // The focused terminal's folder as a lazy tree in the sidebar. Clicking a file opens it in a tab
 // of its own, or goes to the tab that already shows it; Cmd-click or Ctrl-click shows it in an
 // editor pane beside this tab's terminals instead.
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, panes, focused, exec, watchFolder, theme, window, run, layout } from "herdr";
 import { state, baseName, slots, slotOfPane, recordSlot, requestOpen, takeAsk, loadDrafts, saveDrafts } from "./common.js";
+import { loadIcons, iconPath, isLight } from "./icons.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -113,6 +114,7 @@ export class Tree {
     // The terminal last focused in each tab: where the tree stays while that tab's editor has the keyboard.
     this.lastTerminal = new Map();
     loadDrafts();
+    cx.spawn(async (cx) => { if (await loadIcons()) cx.notify(); });
     this.refresh(cx);
     cx.timer.every(500, cx => this.tick(cx));
   }
@@ -359,22 +361,24 @@ export class Tree {
     else if (Date.now() > pending.until) this.pendingSlot = null;
   }
 
-  rows(prefix, depth, out, t, shown, unsaved) {
+  rows(prefix, depth, out, t, shown, unsaved, light = isLight(t.chrome)) {
     if (out.length >= TOTAL || depth > 40) return out;
     for (const entry of this.entries.get(prefix) ?? []) {
       if (out.length >= TOTAL) break;
       const path = prefix ? `${prefix}/${entry.name}` : entry.name, full = `${this.root}/${path}`;
       const open = this.folders.has(path), mark = this.marks[full];
+      const icon = iconPath(entry.name, { dir: entry.dir, open, light });
       out.push(h_flex().id(`file-${path}`).h(26).flex_none().pl(6 + depth * 14).pr(8).gap(6).items_center().rounded(6).cursor_pointer()
         .when(full === shown, el => el.bg(t.selected))
         .hover(s => s.bg(t.hover))
         .on_click((e, cx) => entry.dir ? this.toggle(path, cx) : this.open(path, e.modifiers.platform || e.modifiers.control))
         .child(entry.dir ? svg(`mods/files-edit/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
-        .child(svg(`mods/files-edit/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
+        .child(icon ? image(icon).size(16).flex_none()
+          : svg(`mods/files-edit/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
         .child(div().flex_1().min_w(0).truncate().child(entry.name))
         .when(unsaved.has(full), el => el.child(div().size(7).flex_none().rounded(4).bg(t.accent)))
         .when(Boolean(mark), el => el.child(div().text_size(11).text_color(mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.blocked).child(mark))));
-      if (entry.dir && open) this.rows(path, depth + 1, out, t, shown, unsaved);
+      if (entry.dir && open) this.rows(path, depth + 1, out, t, shown, unsaved, light);
     }
     return out;
   }

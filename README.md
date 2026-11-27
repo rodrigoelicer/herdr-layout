@@ -13,7 +13,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 | `keys.json`, `settings.json` | Key bindings and app settings |
 | `mods/git-graph` | [herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) with local changes (below) |
 | `mods/tabs-graph` | The tab bar, with Calendar and Docker buttons; Calendar always opens on today's meetings. A Git Graph tab shows the graph's icon and takes the keyboard when selected |
-| `mods/files-edit` | The sidebar's file tree and an editor: a file opens in a tab of its own, or Cmd/Ctrl-click opens it beside the terminals. Unsaved edits are kept as drafts (in `.files-edit-drafts.json` here, which git ignores) through closing, quitting and reloads, and Cmd-W on an edited file asks first |
+| `mods/files-edit` | The sidebar's file tree, with Material Icon Theme's icons (set up below), and an editor: a file opens in a tab of its own, or Cmd/Ctrl-click opens it beside the terminals. Unsaved edits are kept as drafts (in `.files-edit-drafts.json` here, which git ignores) through closing, quitting and reloads, and Cmd-W on an edited file asks first |
 | `mods/git-changes` | Source control in the sidebar: staged and unstaged lists, stage, unstage, discard, commit, and a diff tab; the header names the repo and branch, and the dialogs list the files |
 | `mods/docker` | A Docker panel: containers with their memory use, start, stop and restart, and compose up, optionally in groups per compose project (set up below) |
 | `mods/calendar` | Meetings from macOS Calendar (Google and Outlook accounts added in Internet Accounts), one day at a time with each meeting's details, an alert on the Calendar button from 30 minutes before, and a reminder with a sound 10 minutes before and as it starts |
@@ -51,6 +51,10 @@ git branch upstream/git-graph origin/upstream/git-graph
 
 The calendar needs its helper app built once (it asks macOS for calendar access):
 `mods/calendar/helper/build.sh`. Then open Herdr and pick the `main-graph` layout.
+
+The Files tree shows Material Icon Theme's icons, copied from the extension installed in
+Cursor or VS Code by `scripts/update-file-icons.py` (run it again after the extension
+updates). Git ignores the copy; without it the tree shows plain file and folder icons.
 
 The ticket chip reads `tickets.json` in this folder, which git ignores: each ticket prefix
 and the link it opens, `{id}` standing for the ticket.

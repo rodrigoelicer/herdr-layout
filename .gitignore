@@ -42,4 +42,6 @@ gpui-kit.d.ts
 jsconfig.json
 # The calendar helper is built on each Mac (helper/build.sh).
 /mods/calendar/helper/build/
+# Material Icon Theme's icons, copied by scripts/update-file-icons.py.
+/mods/files-edit/material/
 .DS_Store
