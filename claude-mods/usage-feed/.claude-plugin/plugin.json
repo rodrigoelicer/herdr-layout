@@ -1,0 +1,5 @@
+{
+  "name": "usage-feed",
+  "version": "0.1.0",
+  "description": "Writes the plan's rate-limit windows (5 hours, 7 days) to a file after each turn, for Herdr's sidebar to show."
+}
