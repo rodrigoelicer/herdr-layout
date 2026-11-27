@@ -1,8 +1,8 @@
 // Claude usage: the plan's two rate-limit windows (the 5-hour session and the week), at
 // the bottom of the left sidebar, each with how much is used and when it resets. Claude
 // Code reports them after every reply; claude-mods/usage-feed writes the latest reading to
-// FILE, which this watches. A click opens claude.ai's usage page.
-import { View, div } from "gpui-kit";
+// FILE, which this watches. The header's link icon opens claude.ai's usage page.
+import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, home, theme, window, layout, readTextFile, watchFolder, checking } from "herdr";
 
@@ -104,21 +104,23 @@ export default class ClaudeUsage extends View {
     const states = WINDOWS.map((w) => this.state(w, now)).filter(Boolean);
     const age = this.reading ? now - this.reading.at : null;
     const stale = age != null && age >= STALE;
-    const root = v_flex().id("claude-usage").size_full().bg(t.chrome).border_t(1).border_color(t.border).text_size(12).cursor_pointer()
-      .on_click(() => exec("open", [USAGE_PAGE]).catch(() => {}));
+    const root = v_flex().id("claude-usage").size_full().bg(t.chrome).border_t(1).border_color(t.border).text_size(12);
     if (narrow()) {
-      const tip = states.length ? `${states.map((s) => s.tip).join("\n")}\nClick for claude.ai's usage page.` : "Claude usage shows after Claude Code's next reply.";
+      const tip = states.length ? states.map((s) => s.tip).join("\n") : "Claude usage shows after Claude Code's next reply.";
       return root.items_center().justify_center().gap(2).tooltip(tip)
         .children(states.map((s) => div().text_size(11).text_color(s.pct == null ? t.dim : s.pct >= 75 ? this.tone(t, s.pct) : t.muted).child(s.pct == null ? "–" : `${s.pct}%`)));
     }
     const header = h_flex().h(18).gap(6).items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(11).font_semibold().text_color(t.muted).child("Claude usage"))
-      .when(stale, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${span(age)} ago`)));
+      .when(stale, (el) => el.child(div().id("cu-age").flex_none().text_size(11).text_color(t.dim)
+        .tooltip(`Last reading ${span(age)} ago: no Claude Code session has replied since.`).child(`${span(age)} ago`)))
+      .child(div().id("cu-open").size(18).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
+        .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip("Open claude.ai's usage page")
+        .on_click(() => exec("open", [USAGE_PAGE]).catch(() => {}))
+        .child(svg("mods/claude-usage/external-link.svg").size(12)));
     const body = states.length
       ? states.map((s) => this.row(t, s))
       : [div().text_size(11.5).text_color(t.dim).child("Shows after Claude Code's next reply.")];
-    return root.px(12).py(7).gap(3).hover((s) => s.bg(t.hover))
-      .tooltip(stale ? `Last reading ${span(age)} ago: no Claude Code session has replied since. Click for claude.ai's usage page.` : "Click for claude.ai's usage page.")
-      .child(header).children(body);
+    return root.px(12).pt(7).pb(12).gap(3).child(header).children(body);
   }
 }

@@ -55,12 +55,23 @@ function title(tab, l) {
 }
 // Sub-agents running inside the Claude session of terminal `addr`, from the labels the Claude
 // Code plugin claude-mods/background-agents keeps on it: claude.agent.<id>=<start s>|<type>
-// and, once known, claude.agentdesc.<id>=<description>. They run inside the claude process, so
-// they have no terminal of their own. One ended without its SubagentStop hook leaves a label
-// behind: past STALE it no longer counts.
+// and, once known, claude.agentdesc.<id>=<description> and claude.agentmodel.<id>=<model>.
+// They run inside the claude process, so they have no terminal of their own. One ended without
+// its SubagentStop hook leaves a label behind: past STALE it no longer counts.
 const AGENT = "claude.agent.";
 const DESC = "claude.agentdesc.";
+const AGENT_MODEL = "claude.agentmodel.";
+// The session's own model, from the same plugin.
+const MODEL = "claude.model";
 const STALE = 6 * 3600000;
+
+// "claude-opus-5-5" reads "Opus 5.5", "claude-haiku-4-5-20251001" "Haiku 4.5"; an id in
+// another shape shows as it is.
+function modelName(id) {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id ?? "");
+  if (!m) return id || null;
+  return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}`;
+}
 function claudeAgents(all, addr) {
   const labels = all.find((k) => k.address === addr && k.state === "live")?.labels ?? {};
   const now = Date.now();
@@ -69,12 +80,12 @@ function claudeAgents(all, addr) {
     const id = key.slice(AGENT.length);
     const [start, type] = value.split("|"), at = Number(start) * 1000;
     if (!(at > 0) || now - at >= STALE) return [];
-    return [{ address: `${addr}#${id}`, owner: addr, claude: true, type: type || "agent", name: labels[DESC + id] || type || "agent", at, status: "working", state: "live" }];
+    return [{ address: `${addr}#${id}`, owner: addr, claude: true, type: type || "agent", name: labels[DESC + id] || type || "agent", model: labels[AGENT_MODEL + id] ?? null, at, status: "working", state: "live" }];
   }).sort((x, y) => x.at - y.at);
 }
-// Every terminal's sub-agent labels, to redraw when they change.
+// Every terminal's Claude labels, to redraw when they change.
 const claudeKey = () => terminals()
-  .map((k) => Object.keys(k.labels ?? {}).filter((key) => key.startsWith(AGENT) || key.startsWith(DESC)).join(","))
+  .map((k) => Object.entries(k.labels ?? {}).filter(([key]) => key.startsWith("claude.agent") || key === MODEL).map(([key, value]) => (key === MODEL ? `${key}=${value}` : key)).join(","))
   .join("|");
 
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
@@ -203,6 +214,14 @@ export default class Agents extends View {
     run("terminal.peek", { terminal: addr });
   }
 
+  // The model a Claude session or sub-agent runs on, as a small chip; nothing until known.
+  modelChip(t, id) {
+    const name = modelName(id);
+    if (!name) return null;
+    return div().flex_none().px(4).h(16).flex().items_center().rounded(4).border(1).border_color(t.border)
+      .text_size(10.5).text_color(t.dim).whitespace_nowrap().child(name);
+  }
+
   // Live sub-agents of `addr`, depth first, each with the tree lines in front of it: the
   // terminals it started, then the sub-agents inside its Claude session.
   tree(all, addr, lead = []) {
@@ -222,6 +241,7 @@ export default class Agents extends View {
     const pic = k.claude ? svg("icons/agent.svg").size(14).flex_none().text_color(t.muted) : icon(k.program, 14, t.foreground);
     const on = k.address === shown;
     const ran = k.claude ? duration(Date.now() - k.at) : null;
+    const chip = k.claude ? this.modelChip(t, k.model) : null;
     return h_flex()
       .id(`sub-${k.address}`)
       .pl(39)
@@ -236,12 +256,13 @@ export default class Agents extends View {
       .hover((s) => s.bg(t.hover))
       // A Claude sub-agent has no terminal to show: its session's pane, where it reports back.
       .on_click(() => (k.claude ? run("pane.focus", { terminal: k.owner }) : this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
-      .when(k.claude, (el) => el.tooltip(`${k.type} sub-agent, running for ${ran}`))
+      .when(k.claude, (el) => el.tooltip(`${k.type} sub-agent${k.model ? ` on ${modelName(k.model)}` : ""}, running for ${ran}`))
       .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .when(Boolean(chip), (el) => el.child(div().ml(6).child(chip)))
       .when(Boolean(ran), (el) => el.child(div().flex_none().ml(6).mr(6).text_size(11).text_color(t.dim).child(ran)))
       .child(this.status(t, { status: st }, compact));
   }
@@ -383,6 +404,7 @@ export default class Agents extends View {
       // Without a space header above (priority, pinned) the row names its space.
       const full = byPriority || isPinned;
       const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const chip = this.modelChip(t, all.find((k) => k.address === a.address)?.labels?.[MODEL]);
       return h_flex()
         .id(`ag-${a.address}`)
         .px(8)
@@ -409,6 +431,7 @@ export default class Agents extends View {
         .child(h_flex().flex_1().min_w(0).gap(5).items_center()
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
+        .when(Boolean(chip), el => el.child(chip))
         .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
         .when(this.hovered === a.address, el => el.child(pin))
