@@ -161,6 +161,8 @@ const tagsShown = () => shared("git-graph.tags") === true;
 export class Graph {
   init(cx) {
     this.folder = props()?.folder ?? null;
+    // The layout node this copy sits in, when it can hide it: a Hide button in the toolbar.
+    this.hides = props()?.hides ?? null;
     // A scrollbar finds its list by name: each copy (panel, pane) needs its own.
     this.listId = `graph-rows-${Math.random().toString(36).slice(2)}`;
     this.diffId = `${this.listId}-diff`;
@@ -180,13 +182,12 @@ export class Graph {
     this.find = new Find(this);
     // "git-graph.find" opens the find bar; "focus" gives the graph the keyboard. Herdr sends it
     // when pane.go moves onto this copy (mod.json makes it focusable) or a popup over it closes,
-    // and the tab bar when a graph's tab is selected: every copy hears that, and only the one
-    // in the shown tab takes it.
+    // and the graph-chip mod when it shows the graph's section.
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
         if (command === "find" && this.state === "ready") this.find.show(cx);
-        else if (command === "focus" && (!this.folder || this.ownTab === focused()?.tab)) this.takeKeyboard(cx);
+        else if (command === "focus") this.takeKeyboard(cx);
         cx.notify();
       }
     });
@@ -199,7 +200,7 @@ export class Graph {
     check();
   }
 
-  // A frame later: a handle focused before its tab is drawn doesn't take the keyboard.
+  // A frame later: a handle focused before its section is drawn doesn't take the keyboard.
   takeKeyboard(cx) { cx.timer.after(30, () => this.handle.focus()); }
 
   key() { return JSON.stringify(location(this.folder)); }
@@ -794,7 +795,15 @@ export class Graph {
         return e.child(this.iconButton("graph-fetch-all", "fetch", "Fetch all repositories", run ? `Fetching ${run.done}/${run.total}…` : "Fetch all", Boolean(run), (_e, cx) => this.fetchEvery(cx), t));
       })
       .when(this.state !== "nofolder", (e) => e.child(this.iconButton("graph-refresh", "refresh", "Refresh repository data", null, false, (_e, cx) => this.refresh(cx), t)))
-      .when(settingsShown, (e) => e.child(this.iconButton("graph-settings", "settings", "Graph settings", null, false, () => this.openSettings(), t)));
+      .when(settingsShown, (e) => e.child(this.iconButton("graph-settings", "settings", "Graph settings", null, false, () => this.openSettings(), t)))
+      .when(Boolean(this.hides), (e) => e.child(this.iconButton("graph-hide", "chevron-down", "Hide the graph", null, false, () => this.hide(), t)));
+  }
+
+  // Hides the section and gives the keyboard back to the terminal it came from.
+  hide() {
+    const pane = focused()?.pane;
+    run("layout.hide", { id: this.hides });
+    if (pane) run("pane.focus", { pane });
   }
 
   openSettings() {
@@ -1023,12 +1032,6 @@ export class Graph {
 
   render(cx) {
     if (this.key() !== this.context) this.refresh(cx);
-    // A copy in a tab of its own (the tab bar's Git button opens one per repository) learns its
-    // tab on its first frame, which is when that tab is shown, and takes the keyboard then.
-    if (this.folder && this.ownTab === undefined) {
-      this.ownTab = focused()?.tab ?? null;
-      this.takeKeyboard(cx);
-    }
     const changed = shared("git-graph.changed");
     const savedCols = shared("git-graph.columns"), seen = JSON.stringify(savedCols ?? null);
     if (!this.drag && seen !== this.seenCols) { this.seenCols = seen; this.cols = withDefaults(savedCols); }

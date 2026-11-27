@@ -1,0 +1,4 @@
+{
+  "place": "none",
+  "palette": [{ "title": "Show Git Graph", "command": "graph-chip.open", "words": "git graph history commits log branches" }]
+}

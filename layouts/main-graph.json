@@ -115,74 +115,102 @@
           "window_drag": true
         },
         {
-          "id": "work-body",
-          "type": "row",
+          "id": "work-split",
+          "type": "column",
+          "divider": {
+            "width": 1,
+            "color": "#00000000",
+            "hover": "accent"
+          },
           "children": [
             {
-              "id": "main",
-              "type": "block",
-              "content": {
-                "tab": "active",
-                "pane": {
-                  "header": {
-                    "content": {
-                      "mod": "pane"
-                    },
-                    "reveal": "always",
-                    "height": 30,
-                    "position": "top"
-                  },
-                  "background": "background",
-                  "border": {
-                    "width": 1,
-                    "color": "border"
-                  },
-                  "focus": {
-                    "width": 1,
-                    "color": "accent"
-                  },
-                  "radius": 10,
-                  "gap": 8,
-                  "lone": true
-                }
-              }
-            },
-            {
-              "id": "panel",
-              "type": "column",
+              "id": "work-body",
+              "type": "row",
               "children": [
                 {
-                  "id": "panel-body",
-                  "type": "stack",
+                  "id": "main",
+                  "type": "block",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": {
+                        "content": {
+                          "mod": "pane"
+                        },
+                        "reveal": "always",
+                        "height": 30,
+                        "position": "top"
+                      },
+                      "background": "background",
+                      "border": {
+                        "width": 1,
+                        "color": "border"
+                      },
+                      "focus": {
+                        "width": 1,
+                        "color": "accent"
+                      },
+                      "radius": 10,
+                      "gap": 8,
+                      "lone": true
+                    }
+                  }
+                },
+                {
+                  "id": "panel",
+                  "type": "column",
                   "children": [
                     {
-                      "id": "calendar",
-                      "type": "block",
-                      "content": {
-                        "mod": "calendar"
-                      }
-                    },
-                    {
-                      "id": "docker",
-                      "type": "block",
-                      "content": {
-                        "mod": "docker"
-                      }
+                      "id": "panel-body",
+                      "type": "stack",
+                      "children": [
+                        {
+                          "id": "calendar",
+                          "type": "block",
+                          "content": {
+                            "mod": "calendar"
+                          }
+                        },
+                        {
+                          "id": "docker",
+                          "type": "block",
+                          "content": {
+                            "mod": "docker"
+                          }
+                        }
+                      ],
+                      "active": "docker"
                     }
                   ],
-                  "active": "docker"
+                  "size": {
+                    "px": 368
+                  },
+                  "min": 280,
+                  "max": 900,
+                  "hidden": true
                 }
               ],
+              "padding": 8,
+              "gap": 8
+            },
+            {
+              "id": "graph-section",
+              "type": "block",
               "size": {
-                "px": 368
+                "px": 340
               },
-              "min": 280,
+              "min": 140,
               "max": 900,
-              "hidden": true
+              "hidden": true,
+              "padding": 8,
+              "content": {
+                "mod": "git-graph",
+                "props": {
+                  "hides": "graph-section"
+                }
+              }
             }
-          ],
-          "padding": 8,
-          "gap": 8
+          ]
         },
         {
           "id": "status",
@@ -196,6 +224,16 @@
               "type": "block",
               "content": {
                 "mod": "workspace-status"
+              }
+            },
+            {
+              "id": "status-graph",
+              "type": "block",
+              "size": {
+                "px": 100
+              },
+              "content": {
+                "mod": "graph-chip"
               }
             },
             {
