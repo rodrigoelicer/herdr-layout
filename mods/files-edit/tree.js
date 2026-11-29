@@ -1,11 +1,13 @@
 // The focused terminal's folder as a lazy tree in the right drawer. Clicking a file opens it in a tab
 // of its own, or goes to the tab that already shows it; Cmd-click or Ctrl-click shows it in an
-// editor pane beside this tab's terminals instead.
+// editor pane beside this tab's terminals instead. The field above the tree searches the whole
+// folder by name or path (search.js), and its results open the same way.
 import { div, svg, image } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, exec, watchFolder, theme, window, run, layout } from "herdr";
 import { state, baseName, slots, slotOfPane, recordSlot, requestOpen, takeAsk, loadDrafts, saveDrafts } from "./common.js";
 import { loadIcons, iconPath, isLight } from "./icons.js";
+import { LIST, index, matching } from "./search.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -100,6 +102,15 @@ export class Tree {
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {};
     // The terminal last focused in each tab: where the tree stays while that tab's editor has the keyboard.
     this.lastTerminal = new Map();
+    // The search: its field, the result Enter opens, and where the results are scrolled.
+    this.handle = cx.focus_handle();
+    this.scroll = ScrollHandle.new();
+    this.at = 0; this.typing = false; this.asking = false; this.found = null;
+    this.input = InputState.new({ placeholder: "Search files" });
+    this.input.on("change", (_e, cx) => this.asked(cx));
+    this.input.on("submit", (e, cx) => this.openFound(Boolean(e.secondary), cx));
+    this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
+    this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     loadDrafts();
     cx.spawn(async (cx) => { if (await loadIcons()) cx.notify(); });
     this.refresh(cx);
@@ -112,7 +123,9 @@ export class Tree {
     this.resolvePending();
     // An editor's unsaved dot or open file changed: the tree marks both.
     if (this.seen !== state.version) { this.seen = state.version; cx.notify(); }
-    if (!hidden()) this.refreshIfDue(cx);
+    // A search typed for one folder doesn't follow the tree to another.
+    if (this.asking && this.queryFor !== this.context?.key) this.clearSearch(cx);
+    if (!hidden()) { this.refreshIfDue(cx); this.listIfDue(cx); }
   }
 
   // Cmd-W / Cmd-Shift-W while the tree has the keyboard (keys.json's mod:files-edit) do what
@@ -170,6 +183,7 @@ export class Tree {
           const paths = await watch.pending;
           if (paths.length && context.watch === watch && this.current(context)) {
             context.dirtyAt = Date.now() + 1;
+            context.filesStale = true;
             this.refreshIfDue(cx);
           }
         }
@@ -348,6 +362,136 @@ export class Tree {
     else if (Date.now() > pending.until) this.pendingSlot = null;
   }
 
+  // What is searched for, lowercase: nothing while the field is empty or was typed for another folder.
+  query() {
+    const text = this.input.value().trim().toLowerCase();
+    return text && this.queryFor === this.context?.key ? text : "";
+  }
+
+  // The field changed.
+  asked(cx) {
+    const asking = Boolean(this.input.value().trim()), context = this.context;
+    if (asking) {
+      // Nothing reports changes in a folder that isn't watched: a new search lists it again.
+      if (!this.asking && context && (context.on || !context.watch)) context.filesStale = true;
+      this.queryFor = context?.key;
+    }
+    this.asking = asking;
+    this.at = 0;
+    this.scroll.scroll_to_item(0);
+    this.listIfDue(cx);
+    cx.notify();
+  }
+
+  clearSearch(cx) {
+    this.input.set_value("");
+    this.asked(cx);
+  }
+
+  // The folder's files for the search, kept on the context: listed when a search first needs
+  // them and again once the folder changed, with a pause of ten times what the listing took.
+  listIfDue(cx) {
+    const context = this.context;
+    if (!context?.cwd || context.listing || !this.query()) return;
+    if ((context.files && !context.filesStale) || Date.now() < (context.listAt ?? 0)) return;
+    context.listing = true; context.filesStale = false;
+    const started = Date.now();
+    cx.spawn(async cx => {
+      let pause = 10000;
+      try {
+        const r = await exec("sh", ["-c", LIST, "files-search", context.cwd], { on: context.on, timeout: 20000 });
+        if (r.code !== 0) throw new Error(r.stderr.trim() || "Cannot list this folder");
+        context.files = index(r.stdout); context.filesError = null;
+        pause = Math.max(2000, 10 * (Date.now() - started));
+      } catch (e) { context.filesError = String(e); }
+      finally {
+        context.listing = false; context.listAt = Date.now() + pause;
+        if (this.context === context) cx.notify();
+      }
+    });
+  }
+
+  // The files the query finds (search.js matching), worked out again only when the query, the
+  // listing or Git's marks change.
+  matches() {
+    const files = this.context?.files ?? null, query = this.query(), marks = this.marks, was = this.found;
+    if (was && was.files === files && was.query === query && was.marks === marks) return was;
+    let found = { list: [], total: 0 };
+    if (files && query) {
+      // Git still lists a file deleted from the folder until the deletion is staged.
+      const gone = new Set(Object.keys(marks).filter(full => marks[full] === "D"));
+      found = matching(files, query, gone.size ? path => gone.has(`${this.root}/${path}`) : null);
+    }
+    this.found = { ...found, files, query, marks };
+    this.at = Math.max(0, Math.min(this.at, found.list.length - 1));
+    return this.found;
+  }
+
+  // Enter in the field opens the highlighted result (Cmd-Enter: beside the terminals) and
+  // leaves the search, the keyboard with what opened.
+  openFound(beside, cx) {
+    const { list, files } = this.matches(), i = list[this.at];
+    if (i === undefined) return;
+    this.open(files.paths[i], beside);
+    this.clearSearch(cx);
+    this.input.blur();
+  }
+
+  // While the field has the keyboard, Up and Down move through the results and Esc leaves the search.
+  searchKey(e, cx) {
+    if (!this.typing) return;
+    const m = e.modifiers;
+    if (e.key === "escape") { this.clearSearch(cx); this.input.blur(); }
+    else if ((e.key === "up" || e.key === "down") && !m.platform && !m.control && !m.alt && !m.shift) {
+      const count = this.matches().list.length;
+      if (!count) return;
+      this.at = (this.at + (e.key === "down" ? 1 : count - 1)) % count;
+      this.scroll.scroll_to_item(this.at);
+    } else return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  searchField(t) {
+    return h_flex().id("files-search").track_focus(this.handle).flex_none().px(8).pb(6)
+      .on_key_down((e, cx) => this.searchKey(e, cx))
+      .child(h_flex().id("files-search-field").flex_1().min_w(0).h(26).px(8).gap(6).items_center().rounded(6).border_1()
+        .border_color(this.typing ? t.accent : t.border).bg(t.background).cursor_text()
+        // A press on the frame or the icon starts typing too.
+        .on_mouse_down("left", (_e, cx) => { if (!this.typing) this.input.focus(); cx.stop_propagation(); })
+        .child(svg("mods/files-edit/search.svg").size(13).flex_none().text_color(t.dim))
+        .child(Input.new(this.input).flex_1().h_full().text_size(12).text_color(t.foreground))
+        .when(Boolean(this.input.value()), el => el.child(div().id("files-search-clear").tooltip("Clear (Esc)").size(16).flex_none().flex().items_center().justify_center()
+          .rounded(4).text_color(t.dim).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => this.clearSearch(cx)).child("×"))));
+  }
+
+  // The search's results, in place of the tree: each file's name, then the folder it is in.
+  results(t, shown, unsaved) {
+    const context = this.context, files = context?.files, { list, total } = this.matches(), light = isLight(t.chrome);
+    const note = (text) => div().p(8).text_size(12).text_color(t.dim).child(text);
+    const rows = list.map((i, k) => {
+      const path = files.paths[i], cut = path.lastIndexOf("/"), name = path.slice(cut + 1);
+      const full = `${this.root}/${path}`, mark = this.marks[full], icon = iconPath(name, { dir: false, open: false, light });
+      return h_flex().id(`found-${path}`).h(26).flex_none().pl(6).pr(8).gap(6).items_center().rounded(6).cursor_pointer()
+        .when(full === shown, el => el.bg(t.selected))
+        .when(k === this.at && this.typing, el => el.bg(t.hover))
+        .hover(s => s.bg(t.hover))
+        .tooltip(path)
+        .on_click((e) => this.open(path, e.modifiers.platform || e.modifiers.control))
+        .child(icon ? image(icon).size(16).flex_none() : svg("mods/files-edit/file.svg").size(14).flex_none().text_color(t.muted))
+        .child(div().min_w(0).truncate().child(name))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(cut < 0 ? "" : path.slice(0, cut)))
+        .when(unsaved.has(full), el => el.child(div().size(7).flex_none().rounded(4).bg(t.accent)))
+        .when(Boolean(mark), el => el.child(div().text_size(11).text_color(mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : t.blocked).child(mark)));
+    });
+    return v_flex().id("files-found").flex_1().min_h(0).px(8).pb(6).overflow_y_scrollbar().track_scroll(this.scroll).children(rows)
+      .when(!files, el => el.child(note(context?.filesError || "Searching…")))
+      .when(Boolean(files) && !total, el => el.child(note("No files match")))
+      .when(total > list.length, el => el.child(note(`First ${list.length} of ${total.toLocaleString()} matches`)))
+      .when(Boolean(files?.limited), el => el.child(note("Folder too large: only part of it is searched")));
+  }
+
   rows(prefix, depth, out, t, shown, unsaved, light = isLight(t.chrome)) {
     if (out.length >= TOTAL || depth > 40) return out;
     for (const entry of this.entries.get(prefix) ?? []) {
@@ -387,7 +531,8 @@ export class Tree {
     for (const e of state.editors.values()) if (e.dirty && e.file) unsaved.add(e.file);
     return panel
       .child(head)
-      .child(v_flex().id("files-tree").flex_1().min_h(0).px(8).pb(6).overflow_y_scrollbar().children(this.rows("", 0, [], t, shown, unsaved))
+      .when(Boolean(this.root), el => el.child(this.searchField(t)))
+      .child(this.query() ? this.results(t, shown, unsaved) : v_flex().id("files-tree").flex_1().min_h(0).px(8).pb(6).overflow_y_scrollbar().children(this.rows("", 0, [], t, shown, unsaved))
         .when(Boolean(this.error) || !this.entries.get("")?.length, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))))
         .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total"))));
   }
