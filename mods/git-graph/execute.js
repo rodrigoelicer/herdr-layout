@@ -1,10 +1,10 @@
 // Action execution is separate from the UI so context checks can be tested
 // against disposable repositories. exec has Herdr's (program, argv, options) shape.
-import { READ, STASH_ACTIONS, commandsFor, gitError } from "./git.js";
+import { READ, STASH_ACTIONS, commandsFor, doneText, gitError } from "./git.js";
 
 export async function executeAction(action, values, ctx, exec) {
   const git = (args) => exec("git", args, { cwd: ctx.root, on: ctx.on });
-  const commands = commandsFor(action, values, ctx);
+  let commands = commandsFor(action, values, ctx);
   // A dialog/menu describes this snapshot, not whatever HEAD happens to be
   // when the user confirms it. Fetch does not operate on the current branch.
   if (action.type !== "fetch") {
@@ -27,6 +27,17 @@ export async function executeAction(action, values, ctx, exec) {
       return { ok: false, stale: true, message: "The stash list changed. Close this action, refresh the graph, and review it again." };
     }
   }
+  // A remote label's checkout moves the local branch only when it's behind: read how it stands.
+  if (action.type === "checkoutAt") {
+    const since = await standing(git, `refs/heads/${action.branch}`, `refs/remotes/${action.name}`);
+    if (!since) return { ok: false, stale: true, message: `${action.branch} or ${action.name} is gone. Close this action and refresh the graph.` };
+    const current = ctx.current === action.branch;
+    if (current && since === "diverged") {
+      return { ok: false, message: `${action.branch} and ${action.name} both have commits the other doesn't, so it can't fast-forward. Merge or rebase to bring them together.` };
+    }
+    values = { ...values, since, current };
+    commands = commandsFor(action, values, ctx);
+  }
   // Staging everything would mark unresolved conflicts resolved and commit their markers.
   if (action.type === "commit" && values.all) {
     const unmerged = await git([...READ, "ls-files", "--unmerged"]);
@@ -40,5 +51,20 @@ export async function executeAction(action, values, ctx, exec) {
     const result = await git(args);
     if (result.code !== 0) return { ok: false, message: gitError(result) };
   }
-  return { ok: true };
+  return { ok: true, done: doneText(action, values) };
+}
+
+// How the commit `local` names stands against `remote`'s: "same", "behind" (it can
+// fast-forward), "ahead" or "diverged"; null when either is missing.
+async function standing(git, local, remote) {
+  const [a, b] = await Promise.all([local, remote].map((r) => git([...READ, "rev-parse", "--verify", "-q", `${r}^{commit}`])));
+  if (a.code !== 0 || b.code !== 0) return null;
+  if (a.stdout.trim() === b.stdout.trim()) return "same";
+  const contains = async (older, newer) => {
+    const r = await git([...READ, "merge-base", "--is-ancestor", older, newer]);
+    if (r.code !== 0 && r.code !== 1) throw new Error(gitError(r));
+    return r.code === 0;
+  };
+  if (await contains(local, remote)) return "behind";
+  return (await contains(remote, local)) ? "ahead" : "diverged";
 }

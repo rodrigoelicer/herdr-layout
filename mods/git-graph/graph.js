@@ -116,7 +116,7 @@ const folderState = () => ({
   state: "loading", root: null, on: null, cwd: null, error: null,
   workspace: null, statuses: new Map(), opened: null, skipped: false,
   base: [], stashes: [], commits: [], rows: [], lanes: 1, labels: new Map(), index: new Map(), hasMore: false, limit: PAGE, files: [], ctx: null,
-  head: null, current: null, branches: [], remoteBranches: [], remoteNames: [], filter: null, signature: null, scope: null, moreAsked: null,
+  head: null, current: null, branches: [], upstreams: {}, remoteBranches: [], remoteNames: [], filter: null, signature: null, scope: null, moreAsked: null,
   selected: null, details: null, diff: null,
 });
 
@@ -136,9 +136,11 @@ async function readFolder(cwd, on, { remotes, limit, status: withStatus = true, 
   let [top, log, head, current, refList, remoteNames, status, stashes] = await Promise.all([
     exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }), walk(guess),
     git(["rev-parse", "--verify", "-q", "HEAD"]), git(["symbolic-ref", "-q", "--short", "HEAD"]),
-    git(["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"]), git(["remote"]), withStatus ? git(STATUS) : null, git(STASHES)]);
+    git(["for-each-ref", "--format=%(refname)%00%(upstream:short)", "refs/heads", "refs/remotes"]), git(["remote"]), withStatus ? git(STATUS) : null, git(STASHES)]);
   if (top.code !== 0) return { state: "norepo", cwd, on };
-  const root = top.stdout.trim(), refNames = refList.stdout.split("\n").filter(Boolean);
+  // Each ref with its upstream after a NUL (a local branch's, empty for the rest).
+  const refRows = refList.stdout.split("\n").filter(Boolean).map((l) => l.split("\0"));
+  const root = top.stdout.trim(), refNames = refRows.map(([r]) => r);
   const live = { remotes, refs: new Set(refNames), head: head.code === 0 };
   // A pick deleted since is left out; with none left the graph walks every branch.
   const filter = liveFilter(picks(root), live), walked = guess ? liveFilter(guess, live) ?? "none" : null;
@@ -150,6 +152,7 @@ async function readFolder(cwd, on, { remotes, limit, status: withStatus = true, 
     root, on, cwd, base: base.slice(0, limit), limit, hasMore: base.length > limit, filter,
     head: head.code === 0 ? head.stdout.trim() : null, current: current.code === 0 ? current.stdout.trim() : null,
     branches: refNames.filter((r) => r.startsWith("refs/heads/")).map((r) => r.slice(11)),
+    upstreams: Object.fromEntries(refRows.filter(([r, up]) => r.startsWith("refs/heads/") && up).map(([r, up]) => [r.slice(11), up])),
     remoteBranches: refNames.filter((r) => r.startsWith("refs/remotes/") && !r.endsWith("/HEAD")).map((r) => r.slice(13)),
     remoteNames: remoteNames.stdout.split("\n").filter(Boolean),
     files: status?.code === 0 ? parseStatus(status.stdout) : [],
@@ -457,7 +460,7 @@ export class Graph {
     this.commits = commits; this.rows = rows; this.lanes = width;
     this.labels = new Map(commits.map((c) => [c.hash, labelsOf(c, this.remotes)]));
     this.index = new Map(commits.map((c, i) => [c.hash, i]));
-    this.ctx = { root: this.root, on: this.on, current: this.current, head: this.head, branches: this.branches, remotes: this.remoteNames };
+    this.ctx = { root: this.root, on: this.on, current: this.current, head: this.head, branches: this.branches, upstreams: this.upstreams, remotes: this.remoteNames };
     this.state = commits.length ? "ready" : "empty"; this.error = null;
     if (this.selected && !this.index.has(this.selected)) { this.selected = null; this.details = null; this.diff = null; }
   }
@@ -615,8 +618,10 @@ export class Graph {
     if (part.kind === "branch" && part.name !== ctx.current) cx.spawn(async () => { await perform({ type: "checkout", name: part.name }, {}, ctx); });
     else if (part.kind === "remote") {
       const branch = part.name.slice(part.name.indexOf("/") + 1);
-      if (ctx.branches.includes(branch)) { if (branch !== ctx.current) cx.spawn(async () => { await perform({ type: "checkout", name: branch }, {}, ctx); }); }
-      else openDialog({ type: "checkoutRemote", name: part.name, remote: part.name.slice(0, part.name.indexOf("/")), branch }, ctx);
+      if (!ctx.branches.includes(branch)) openDialog({ type: "checkoutRemote", name: part.name, remote: part.name.slice(0, part.name.indexOf("/")), branch }, ctx);
+      // On a commit of its own, the local branch is elsewhere: checked out, it comes up to the remote one.
+      else if (!part.paired) cx.spawn(async () => { await perform({ type: "checkoutAt", name: part.name, branch }, {}, ctx); });
+      else if (branch !== ctx.current) cx.spawn(async () => { await perform({ type: "checkout", name: branch }, {}, ctx); });
     }
   }
 
@@ -628,7 +633,7 @@ export class Graph {
     const hit = commit.uncommitted ? null : hitLabel(this.labels.get(key), x, this.graphWidth(), this.labelLimit());
     const target = commit.uncommitted ? { kind: "uncommitted", commit: brief(commit), staged: this.files.some((f) => f.staged) }
       : commit.stash ? { kind: "stash", name: commit.stash, commit: brief(commit) }
-      : hit && hit.part.kind !== "head" ? { kind: hit.part.kind, name: hit.part.name, commit: brief(commit) }
+      : hit && hit.part.kind !== "head" ? { kind: hit.part.kind, name: hit.part.name, paired: Boolean(hit.part.paired), commit: brief(commit) }
       : { kind: "commit", commit: brief(commit) };
     const items = menuFor(target, this.ctx);
     openOverlay({ mod: "git-graph", kind: "popup", at: "pointer", width: 268, height: menuHeight(items), props: { role: "menu", target, ctx: this.ctx } });

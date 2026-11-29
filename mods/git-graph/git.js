@@ -150,7 +150,7 @@ export function labelsOf(commit, remotesShown = true) {
       const slash = remote.name.indexOf("/");
       if (remote.name.slice(slash + 1) !== ref.name || paired.has(remote.name)) continue;
       paired.add(remote.name);
-      parts.push({ kind: "remote", name: remote.name, text: remote.name.slice(0, slash) });
+      parts.push({ kind: "remote", name: remote.name, text: remote.name.slice(0, slash), paired: true });
     }
     labels.push({ kind: "branch", head: ref.head, parts });
   }
@@ -212,16 +212,20 @@ export function menuFor(target, ctx) {
         !current && item("Delete branch…", "trash", { type: "deleteBranch", name })),
       section(!current && item(`Merge into ${cur}…`, "merge", { type: "merge", ref: name, what: `branch ${name}` }),
         !current && item(`Rebase ${cur} on this branch…`, "rebase", { type: "rebase", ref: name, what: `branch ${name}` })),
-      section(ctx.remotes.length > 0 && item("Push branch…", "push", { type: "push", name })),
+      // Pull on the checked-out branch's own label, as the Manygit row has it.
+      section(current && ctx.remotes.length > 0 && ctx.upstreams?.[name] && item("Pull…", "fetch", { type: "pull", upstream: ctx.upstreams[name] }),
+        ctx.remotes.length > 0 && item("Push branch…", "push", { type: "push", name })),
       section(item("Copy branch name", "copy", { type: "copy", text: name })),
     ];
   } else if (target.kind === "remote") {
     const name = target.name, slash = name.indexOf("/"), remote = name.slice(0, slash), branch = name.slice(slash + 1);
     const local = ctx.branches.includes(branch);
+    // A remote label of its own sits on another commit than the local branch of its name:
+    // checking it out brings that branch up to it (checkoutAt), so it never lands on old commits.
     sections = [
-      section(branch !== ctx.current && (local
-        ? item(`Checkout ${branch}`, "branch", { type: "checkout", name: branch })
-        : item("Checkout branch…", "branch", { type: "checkoutRemote", name, remote, branch }))),
+      section(!local ? item("Checkout branch…", "branch", { type: "checkoutRemote", name, remote, branch })
+        : !target.paired ? item(branch === ctx.current ? `Fast-forward ${branch} to ${name}` : `Checkout ${branch} at ${name}`, "branch", { type: "checkoutAt", name, branch })
+        : branch !== ctx.current && item(`Checkout ${branch}`, "branch", { type: "checkout", name: branch })),
       section(item(`Merge into ${cur}…`, "merge", { type: "merge", ref: name, what: `remote branch ${name}` })),
       section(item("Delete remote branch…", "trash", { type: "deleteRemoteBranch", name, remote, branch })),
       section(item("Copy branch name", "copy", { type: "copy", text: name })),
@@ -384,6 +388,7 @@ export function commandsFor(a, v = {}, ctx = {}) {
   if (hashes.includes(a.type) && !objectId(a.hash)) throw new Error("Invalid commit identity");
   if (names.includes(a.type) && !refName(a.name)) throw new Error("Invalid ref name");
   if (["merge", "rebase"].includes(a.type) && !refName(a.ref)) throw new Error("Invalid ref name");
+  if (a.type === "checkoutAt" && (!refName(a.name) || !refName(a.branch))) throw new Error("Invalid ref name");
   if (a.type === "deleteRemoteBranch" && (!refName(a.remote) || !refName(a.branch))) throw new Error("Invalid remote branch");
   if (["checkoutRemote", "createBranch", "addTag", "renameBranch", "stashBranch"].includes(a.type) && !refName(String(v.name ?? "").trim())) throw new Error("Invalid ref name");
   if (STASH_ACTIONS.includes(a.type) && (!stashName(a.selector) || !objectId(a.hash))) throw new Error("Invalid stash");
@@ -398,6 +403,14 @@ export function commandsFor(a, v = {}, ctx = {}) {
     case "checkout": return [["checkout", a.name, "--"]];
     case "checkoutRemote": return [["checkout", "-b", name, "--track", a.name]];
     case "checkoutCommit": return [["checkout", "--detach", a.hash]];
+    // v.since: how the local branch stands against the remote one (execute.js reads it first).
+    // Only a branch that's behind moves, and only by fast-forward: git refuses anything else.
+    // A branch not checked out is moved first, by fetching from this repository (".").
+    case "checkoutAt": {
+      const forward = v.since === "behind", remote = `refs/remotes/${a.name}`;
+      if (ctx.current === a.branch) return forward ? [["merge", "--ff-only", remote]] : [];
+      return [...(forward ? [["fetch", "--quiet", ".", `${remote}:refs/heads/${a.branch}`]] : []), ["checkout", a.branch, "--"]];
+    }
     case "createBranch": return [v.checkout ? ["checkout", "-b", name, a.hash] : ["branch", name, a.hash]];
     case "addTag": return [message ? ["tag", "-a", name, "-m", message, a.hash] : ["tag", name, a.hash]];
     case "renameBranch": return [["branch", "-m", a.name, name]];
@@ -432,6 +445,11 @@ export function doneText(a, v = {}) {
     case "checkout": return `Checked out ${a.name}`;
     case "checkoutRemote": return `Checked out ${name}, tracking ${a.name}`;
     case "checkoutCommit": return `Checked out ${a.short}`;
+    case "checkoutAt": {
+      const moved = v.since === "behind" ? `, fast-forwarded to ${a.name}` : v.since === "diverged" ? `. It has commits ${a.name} doesn't, so it stayed where it was` : "";
+      if (v.current) return v.since === "behind" ? `Fast-forwarded ${a.branch} to ${a.name}` : `${a.branch} already has every commit of ${a.name}`;
+      return `Checked out ${a.branch}${moved}`;
+    }
     case "createBranch": return `Created branch ${name}`;
     case "addTag": return `Tagged ${a.short} as ${name}`;
     case "renameBranch": return `Renamed ${a.name} to ${name}`;

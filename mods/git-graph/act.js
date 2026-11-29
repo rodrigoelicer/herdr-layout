@@ -11,7 +11,7 @@ export async function perform(action, values, ctx, { toast = true } = {}) {
       if (toast) notify({ title: "Couldn't do that", body: result.message, level: "error" });
       return result;
     }
-    notify({ title: doneText(action, values), level: "success", timeout: 3000 });
+    notify({ title: result.done ?? doneText(action, values), level: "success", timeout: 3000 });
     // A Manygit row that failed in Fetch all reads as fetched again.
     if (action.type === "fetch") setShared("git-graph.fetched", { root: ctx.root, at: Date.now() });
     return { ok: true };
