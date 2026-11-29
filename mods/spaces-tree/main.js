@@ -468,14 +468,14 @@ export default class Spaces extends View {
     });
   }
 
-  // After the name: "herdr \u00b7 spike \u21912 \u21931". The repo or branch goes only when the
-  // name already says it (a worktree is named after its branch); main and master show too,
-  // so every space in a repo says which branch it is on. The branch comes behind a branch
-  // icon, so one word alone reads as what it is: with the icon a branch, without it a repo.
-  // When the row is full, it and the name both start from their text's width and give way
-  // in proportion.
+  // After the name: "herdr \u00b7 spike \u21912 \u21931". The repo goes when the name already
+  // says it. The branch always shows, main and master too, and one named like the space
+  // (as a worktree's is): every space in a repo says which branch it is on. It comes behind
+  // a branch icon, so one word alone reads as what it is: with the icon a branch, without
+  // it a repo. When the row is full, it and the name both start from their text's width and
+  // give way in proportion.
   gitTail(g, tree, name, t) {
-    const raw = g.branch ?? "detached";
+    const branch = g.branch ?? "detached";
     const fullName = name.toLowerCase();
     const emoji = EMOJI.exec(name)?.[0];
     const label = emoji ? name.slice(emoji.length).trim().toLowerCase() : fullName;
@@ -483,20 +483,19 @@ export default class Spaces extends View {
       const text = a.toLowerCase();
       return text === fullName || text === label;
     };
-    const branch = same(raw) ? "" : raw;
     const repo = tree || same(g.name) ? "" : g.name;
     return h_flex()
       .flex_auto()
-      .min_w(repo || branch ? SIDE_MIN : 0)
+      .min_w(SIDE_MIN)
       .gap(5)
       .justify_end()
       .items_center()
       .text_size(11.5)
       .text_color(t.dim)
-      .when(Boolean(repo), (el) => el.child(div().min_w(0).truncate().child(branch ? `${repo} \u00b7` : repo)))
-      .when(Boolean(branch), (el) => el.child(h_flex().min_w(0).gap(3).items_center()
+      .when(Boolean(repo), (el) => el.child(div().min_w(0).truncate().child(`${repo} \u00b7`)))
+      .child(h_flex().min_w(0).gap(3).items_center()
         .child(svg("mods/workspace-chrome/branch.svg").size(11).flex_none().text_color(t.dim))
-        .child(div().min_w(0).truncate().child(branch))))
+        .child(div().min_w(0).truncate().child(branch)))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
