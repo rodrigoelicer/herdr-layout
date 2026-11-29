@@ -32,7 +32,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 - A find bar (Cmd/Ctrl-F) over the loaded history.
 - Branch, remote and tag labels show their full names.
 - Stashes drawn in the graph, each above the commit it was made on, with Apply, Pop, Create branch and Drop.
-- A Branches dropdown to show only some branches, remembered per repository.
+- A Branches dropdown to show only some branches, remembered per repository. While some are picked, the × beside it (or All branches in the dropdown) shows every branch again.
 - ↑ and ↓ move the selected commit.
 - Checking out a remote branch (`origin/main`) whose local branch sits on an older commit brings the local branch up to it by fast-forward, then checks it out. Double-click or right-click the label: on the checked-out branch it reads "Fast-forward main to origin/main". A branch with commits of its own is never moved. The checked-out branch's own label also has Pull….
 - An open button on each changed file, which opens it in `files-edit`.

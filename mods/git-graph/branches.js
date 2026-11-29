@@ -58,10 +58,11 @@ export class Branches {
     this.save(next.length ? next : null);
   }
 
-  rows() {
+  // picked: what's ticked now. While some are, All branches says it clears them.
+  rows(picked) {
     const p = props(), q = this.input.value().trim().toLowerCase(), match = (name) => !q || name.toLowerCase().includes(q);
     const rows = [];
-    if (!q) rows.push({ ref: null, label: "All branches" }, { ref: "HEAD", label: "Current branch", note: p.current ?? "detached HEAD" });
+    if (!q) rows.push({ ref: null, label: "All branches", note: picked ? "clears the filter" : null }, { ref: "HEAD", label: "Current branch", note: p.current ?? "detached HEAD" });
     const local = p.branches.filter(match), remote = p.remotes ? p.remoteBranches.filter(match) : [];
     if (local.length) rows.push({ heading: "Local" }, ...local.map((b) => ({ ref: `refs/heads/${b}`, label: b, branch: true, note: b === p.current ? "current" : null })));
     if (remote.length) rows.push({ heading: "Remote" }, ...remote.map((b) => ({ ref: `refs/remotes/${b}`, label: b, branch: true })));
@@ -92,7 +93,7 @@ export class Branches {
   }
 
   render() {
-    const t = theme(), picked = this.picked(), rows = this.shown = this.rows();
+    const t = theme(), picked = this.picked(), rows = this.shown = this.rows(picked);
     const byKey = new Map(rows.map((r) => [rowKey(r), r]));
     return v_flex().id("git-graph-branches").size_full().min_h(0).bg(t.popover).text_size(12.8).text_color(t.foreground)
       .on_key_down((e, cx) => {

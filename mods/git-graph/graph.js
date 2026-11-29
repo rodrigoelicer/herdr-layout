@@ -508,6 +508,15 @@ export class Graph {
       props: { role: "branches", key: pickKey(this.root, this.on), current: this.current, branches: this.branches, remoteBranches: this.remoteBranches, remotes: this.remotes } });
   }
 
+  // The × beside the Branches button: forgets this repository's picks, as All branches does,
+  // and render() reads the graph again.
+  clearBranches() {
+    if (!this.root) return;
+    const all = { ...(shared(BRANCHES) ?? {}) };
+    delete all[pickKey(this.root, this.on)];
+    setShared(BRANCHES, all);
+  }
+
   branchesLabel() {
     const f = this.filter;
     if (!f) return "All branches";
@@ -946,12 +955,19 @@ export class Graph {
         .when(on, (e) => e.child(svg(icon("check")).size(10).text_color(t.accent_foreground))))
       .child(text);
     return h_flex().h(34).flex_none().px(10).gap(8).items_center().border_b(1).border_color(t.border)
-      .child(h_flex().id("graph-branches").tooltip("Choose the branches to show").accessibility_label("Choose the branches to show").h(24).min_w(0).pl(8).pr(6).gap(6)
-        .items_center().rounded(6).border_1().border_color(this.filter ? t.accent : t.border).bg(this.filter ? t.accent + "1f" : t.raised).cursor_pointer()
-        .text_size(11.5).text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click(() => this.openBranches())
-        .child(svg(icon("branch")).size(12).flex_none().text_color(this.filter ? t.accent : t.muted))
-        .child(div().min_w(0).max_w(220).truncate().child(this.branchesLabel()))
-        .child(svg(icon("chevron-down")).size(12).flex_none().text_color(t.muted)))
+      .child(h_flex().min_w(0).gap(2).items_center()
+        .child(h_flex().id("graph-branches").tooltip("Choose the branches to show").accessibility_label("Choose the branches to show").h(24).min_w(0).pl(8).pr(6).gap(6)
+          .items_center().rounded(6).border_1().border_color(this.filter ? t.accent : t.border).bg(this.filter ? t.accent + "1f" : t.raised).cursor_pointer()
+          .text_size(11.5).text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click(() => this.openBranches())
+          .child(svg(icon("branch")).size(12).flex_none().text_color(this.filter ? t.accent : t.muted))
+          .child(div().min_w(0).max_w(220).truncate().child(this.branchesLabel()))
+          .child(svg(icon("chevron-down")).size(12).flex_none().text_color(t.muted)))
+        // With branches picked, one click beside the button shows every branch again.
+        .when(Boolean(this.filter), (e) => e.child(h_flex().id("graph-branches-clear").tooltip("Show all branches").accessibility_label("Show all branches")
+          .size(24).flex_none().items_center().justify_center().rounded(6).cursor_pointer().text_color(t.muted)
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => this.clearBranches())
+          .child(svg(icon("x")).size(13)))))
       .child(check("graph-remotes", "Remotes", this.remotes, (_e, cx) => this.setRemotes(cx)))
       .child(check("graph-stashes", "Stashes", stashesShown(), () => setShared("git-graph.stashes", !stashesShown())))
       .child(div().flex_1())
