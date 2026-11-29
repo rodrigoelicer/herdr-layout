@@ -8,7 +8,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 
 | Path | What it is |
 | --- | --- |
-| `layouts/main-graph.json` | The main layout: the sidebar's Spaces, Agents and Claude usage on the left, a rail and a drawer on the right (Files, Changes, Docker and Calendar), a Git Graph section along the bottom (hidden until opened, drag its top edge to resize), the status bar's chips (Git Graph, the space's JWT and agent task, memory), and only tabs along the top |
+| `layouts/main-graph.json` | The main layout: the sidebar's Spaces (each with its agents under it) and Claude usage on the left, a rail and a drawer on the right (Files, Changes, Docker and Calendar), a Git Graph section along the bottom (hidden until opened, drag its top edge to resize), the status bar's chips (Git Graph, the space's JWT and agent task, memory), and only tabs along the top |
 | `themes/atom-one-dark-cursor.json` | Atom One Dark, matched to Cursor's colours |
 | `keys.json`, `settings.json` | Key bindings and app settings |
 | `mods/git-graph` | [herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) with local changes (below) |
@@ -25,7 +25,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 | `claude-mods/copy-button` | A Claude Code mod: in the terminal transcript, a copy icon (⿻) under each block of Claude's reply copies its text as written (markdown, as `/copy` does), without the spaces and frame lines a mouse selection picks up. The click needs Claude Code's fullscreen layout (set up below) |
 | `mods/graph-chip` | A status-bar chip, Cmd-G and a palette entry ("Toggle Git Graph") that show the Git Graph section at the bottom and give it the keyboard, or hide it again and give the keyboard back to the terminal. While the graph is in a tab of its own in the space, they do nothing |
 | `mods/resume-chats` + `claude-mods/resume-chats` | Claude chats come back after a reboot or a logout: Herdr restores each tab with a bare shell, and this types `claude --resume` into every one that was running a chat (a chat with no message yet restarts as a new Claude). Quitting Claude yourself closes the chat for good. The palette's "Resume Claude chats" also brings back a chat whose Claude crashed. Needs the Claude Code mods set up (below) |
-| `mods/agents-tree` + `claude-mods/background-agents` | The sidebar's Agents list (Herdr's built-in `agents`, which Herdr would overwrite on every start) with each Claude session's running sub-agents nested under it: the Agent call's description, how long it has run and a spinner. A Claude session and each sub-agent show the model they run on ("Opus 5.5"); a new session's shows once it has answered. A click goes to the session that started it. They run inside the claude process, so Herdr can't see them on its own. Needs the Claude Code mods set up (below) |
+| `mods/spaces-tree` + `claude-mods/background-agents` | The sidebar's one list (Herdr's built-in `spaces` and `agents` in one, which Herdr would overwrite on every start): each space, and under it, joined by tree lines, its agents with their state and how long they've been in it, and under each Claude session the sub-agents running in it: the Agent call's description, how long it has run and a spinner. A Claude session and each sub-agent show the model they run on ("Opus 5.5"); a new session's shows once it has answered. The chevron on a space folds its agents away, and folded it shows how many and the most urgent state. A click on an agent goes to it, on a sub-agent to the session that started it (they run inside the claude process, so Herdr can't see them on its own). Cmd-] and Cmd-[ go through the agents in the list's order. On the narrowed sidebar, each space's agents are an icon and a state under its number. The sub-agents need the Claude Code mods set up (below) |
 
 ### Local changes to git-graph
 
@@ -98,8 +98,8 @@ when this was set up has no labels until Claude starts again in that tab.
 
 `claude-mods/background-agents` labels the same terminal with the chat's model
 (`claude.model`) and each sub-agent it has running (`claude.agent.<id>`, plus
-`claude.agentdesc.<id>` and `claude.agentmodel.<id>` once known), and `mods/agents-tree` lists
-them under the chat in the Agents list. It starts in chats
+`claude.agentdesc.<id>` and `claude.agentmodel.<id>` once known), and `mods/spaces-tree` lists
+them under the chat in the sidebar. It starts in chats
 opened after it was set up.
 
 A Docker group marked `core` holds what the others need: it is listed first, and starting
@@ -142,7 +142,7 @@ Two warnings for this folder:
 
 - `mods/git-graph` is [herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) by
   Rabeeh T A, MIT (`mods/git-graph/LICENSE`), with the changes listed above.
-- `mods/files-edit`, `mods/git-changes`, `mods/tabs-graph`, `mods/agents-tree` and the layout are
-  modified from Herdr's built-in `files`, `changes`, `tabs` and `agents` mods and `main` layout, Apache License 2.0
+- `mods/files-edit`, `mods/git-changes`, `mods/tabs-graph`, `mods/spaces-tree` and the layout are
+  modified from Herdr's built-in `files`, `changes`, `tabs`, `spaces` and `agents` mods and `main` layout, Apache License 2.0
   (`LICENSES/Apache-2.0.txt`).
 - Most icons are drawn after [Lucide](https://lucide.dev), ISC (`LICENSES/Lucide-ISC.txt`).

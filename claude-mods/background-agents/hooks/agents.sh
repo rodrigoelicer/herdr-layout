@@ -1,6 +1,6 @@
 #!/bin/sh
-# Keeps labels on the herdr-core terminal this Claude session runs in, which Herdr's Agents
-# panel (mods/agents-tree) reads:
+# Keeps labels on the herdr-core terminal this Claude session runs in, which Herdr's sidebar
+# (mods/spaces-tree) reads:
 #   claude.model=<the model of the session's latest answer>
 # and for each running sub-agent
 #   claude.agent.<agent id>=<start, epoch seconds>|<agent type>

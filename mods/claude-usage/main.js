@@ -25,7 +25,7 @@ function find(node, id) {
   }
   return null;
 }
-// The sidebar's rail goes by its width, as workspace-chrome and agents-tree read it.
+// The sidebar's rail goes by its width, as workspace-chrome and spaces-tree read it.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
 const pad = (n) => String(n).padStart(2, "0");

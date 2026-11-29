@@ -20,7 +20,6 @@
 
 !/mods/
 /mods/*
-!/mods/agents-tree/
 !/mods/calendar/
 !/mods/claude-usage/
 !/mods/docker/
@@ -32,6 +31,7 @@
 !/mods/project/
 !/mods/rail/
 !/mods/resume-chats/
+!/mods/spaces-tree/
 !/mods/tabs-graph/
 
 # Claude Code mods, loaded through CLAUDE_CODE_PLUGIN_DIRS (README).

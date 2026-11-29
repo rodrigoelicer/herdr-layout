@@ -1,8 +1,8 @@
 {
   "place": "none",
-  "title": "Agents",
+  "title": "Spaces",
   "cloned_from": {
-    "name": "agents",
+    "name": "spaces",
     "version": "0.1.18"
   }
 }

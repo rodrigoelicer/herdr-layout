@@ -29,18 +29,7 @@
               "id": "spaces",
               "type": "block",
               "content": {
-                "mod": "spaces"
-              },
-              "size": {
-                "px": 112
-              },
-              "min": 90
-            },
-            {
-              "id": "agents",
-              "type": "block",
-              "content": {
-                "mod": "agents-tree"
+                "mod": "spaces-tree"
               },
               "size": {
                 "weight": 1
