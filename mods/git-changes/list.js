@@ -79,6 +79,20 @@ function location(last) {
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
 }
 
+// git answers with the nearest `.git` up the tree, so a stray one (left in the home or desktop
+// folder) claims every folder below it. A repository is shown only from a folder that is part of
+// it: its top, or one it has files in, committed or staged. From any other the panel reads as in
+// a folder without git. (A space's `folder` can't tell: it is where the space's new terminals
+// start, not where its work is.) True outside any repository: the caller's own read says so.
+async function belongs(cwd, on) {
+  const read = (args) => exec("git", args, { cwd, on });
+  const [prefix, tree] = await Promise.all([read(["rev-parse", "--show-prefix"]), read(["rev-parse", "-q", "--verify", "HEAD:./"])]);
+  if (prefix.code !== 0 || !prefix.stdout.trim() || tree.code === 0) return true;
+  // Not in the last commit: only files staged here are left to list.
+  const staged = await read([...READ, "ls-files", "-z", "--", "."]);
+  return staged.code !== 0 || Boolean(staged.stdout);
+}
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // Files named in a confirm dialog, one per line ("deleted" marks an untracked file), the
 // rest counted; the dialog's height is fixed when it opens, so it grows with the list.
@@ -247,9 +261,9 @@ export class ChangesList {
     cx.spawn(async (cx) => {
       try {
         this.partial = false;
-        const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
+        const [top, mine] = await Promise.all([exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }), belongs(cwd, on)]);
         if (!this.current(context)) return;
-        if (top.code !== 0) { this.root = null; this.files = []; this.open = null; this.error = "Not a git repository"; return; }
+        if (top.code !== 0 || !mine) { this.root = null; this.files = []; this.open = null; this.error = "Not a git repository"; return; }
         const root = top.stdout.trim(), git = (args) => exec("git", [...READ, ...args], { cwd: root, on });
         this.watch(root, context, cx);
         const scan = await repoStatus(root, on, request, cx, () => this.context === context);
