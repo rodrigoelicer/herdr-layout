@@ -1,7 +1,8 @@
 // Modified from Herdr's built-in `spaces` mod (Apache License 2.0, see LICENSES/Apache-2.0.txt).
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Under each
+// its first terminal is in now, only where unusual: branch (behind a branch icon),
+// ahead/behind. A stray .git further up is no repo of a folder it has no files in. Under each
 // space, its agents and their sub-agents (agents.js); the chevron on a space folds them.
 // Click to switch, right-click for its menu, drag to reorder.
 
@@ -269,6 +270,18 @@ export default class Spaces extends View {
         } else this.git[key] = null;
         return;
       }
+      // git answers with the nearest .git up the tree, so a stray one (left in the home or
+      // desktop folder) claims every folder below it. As in Git Changes, a repo is this place's
+      // only when the folder is part of it: its top, or one it has files in, committed or
+      // staged (asked only when the last commit doesn't have the folder).
+      const [prefix, tree] = await both(
+        exec("git", ["rev-parse", "--show-prefix"], { cwd, on }),
+        exec("git", ["rev-parse", "-q", "--verify", "HEAD:./"], { cwd, on }),
+      );
+      if (prefix.code === 0 && prefix.stdout.trim() && tree.code !== 0) {
+        const staged = await exec("git", ["--no-optional-locks", "ls-files", "-z", "--", "."], { cwd, on });
+        if (staged.code === 0 && !staged.stdout) { this.git[key] = null; return; }
+      }
       // The repo's own .git folder names it; a worktree's top differs from it.
       const top = r.stdout.replace(/\n$/, ""), repo = common.stdout.replace(/\n$/, "");
       const [branch, counts] = await both(
@@ -457,8 +470,10 @@ export default class Spaces extends View {
 
   // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
   // branch goes when the name already says it (a worktree is named after its branch),
-  // and master/main go: nearly every space is on one. When the row is full, it
-  // and the name both start from their text's width and give way in proportion.
+  // and master/main go: nearly every space is on one. The branch comes behind a branch
+  // icon, so one word alone reads as what it is: with the icon a branch, without it a repo.
+  // When the row is full, it and the name both start from their text's width and give way
+  // in proportion.
   gitTail(g, tree, name, t) {
     const raw = g.branch ?? "detached";
     const fullName = name.toLowerCase();
@@ -470,16 +485,18 @@ export default class Spaces extends View {
     };
     const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
     const repo = tree || same(g.name) ? "" : g.name;
-    const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
     return h_flex()
       .flex_auto()
-      .min_w(where ? SIDE_MIN : 0)
+      .min_w(repo || branch ? SIDE_MIN : 0)
       .gap(5)
       .justify_end()
       .items_center()
       .text_size(11.5)
       .text_color(t.dim)
-      .when(Boolean(where), (el) => el.child(div().min_w(0).truncate().child(where)))
+      .when(Boolean(repo), (el) => el.child(div().min_w(0).truncate().child(branch ? `${repo} \u00b7` : repo)))
+      .when(Boolean(branch), (el) => el.child(h_flex().min_w(0).gap(3).items_center()
+        .child(svg("mods/workspace-chrome/branch.svg").size(11).flex_none().text_color(t.dim))
+        .child(div().min_w(0).truncate().child(branch))))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
