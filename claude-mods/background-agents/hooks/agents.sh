@@ -13,7 +13,8 @@
 [ -n "${HC_TERMINAL_ID:-}" ] || exit 0
 command -v hc >/dev/null 2>&1 || exit 0
 input=$(cat)
-field() { printf '%s' "$input" | plutil -extract "$1" raw -o - - 2>/dev/null; }
+# Nothing for a field the event doesn't have: plutil prints its error on stdout.
+field() { v=$(printf '%s' "$input" | plutil -extract "$1" raw -o - - 2>/dev/null) && printf '%s' "$v"; }
 # The model of each answer in a transcript (never Claude's "<synthetic>" placeholder): only an
 # answer's own field, not a tool argument or a request record that also says "model".
 ANSWER_MODEL='"message":{"model":"[^"<]*"'
