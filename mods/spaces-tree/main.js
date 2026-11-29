@@ -1,8 +1,8 @@
 // Modified from Herdr's built-in `spaces` mod (Apache License 2.0, see LICENSES/Apache-2.0.txt).
 // Workspace spaces: stable colored avatars, worktrees under their checkout,
-// grouped by machine when more than one is known. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch (behind a branch icon),
-// ahead/behind. A stray .git further up is no repo of a folder it has no files in. Under each
+// grouped by machine when more than one is known. After a space's name, the git of
+// its first terminal's folder: the repo where the name doesn't say it, the branch (behind
+// a branch icon), ahead/behind. A stray .git further up is no repo of a folder it has no files in. Under each
 // space, its agents and their sub-agents (agents.js); the chevron on a space folds them.
 // Click to switch, right-click for its menu, drag to reorder.
 
@@ -468,9 +468,9 @@ export default class Spaces extends View {
     });
   }
 
-  // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
-  // branch goes when the name already says it (a worktree is named after its branch),
-  // and master/main go: nearly every space is on one. The branch comes behind a branch
+  // After the name: "herdr \u00b7 spike \u21912 \u21931". The repo or branch goes only when the
+  // name already says it (a worktree is named after its branch); main and master show too,
+  // so every space in a repo says which branch it is on. The branch comes behind a branch
   // icon, so one word alone reads as what it is: with the icon a branch, without it a repo.
   // When the row is full, it and the name both start from their text's width and give way
   // in proportion.
@@ -483,7 +483,7 @@ export default class Spaces extends View {
       const text = a.toLowerCase();
       return text === fullName || text === label;
     };
-    const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
+    const branch = same(raw) ? "" : raw;
     const repo = tree || same(g.name) ? "" : g.name;
     return h_flex()
       .flex_auto()
