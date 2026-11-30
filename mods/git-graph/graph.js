@@ -614,17 +614,20 @@ export class Graph {
   // What the lines' coordinates are multiplied by: nothing where Herdr zooms them itself.
   pathScale() { return listsZoom() ? 1 : this.unit(); }
 
-  // A left press, then on release the list names the row: together, a click on a label.
+  // A left press, then on release the list names the row: together, a click and where in the row.
+  // A branch's label is left to its double-click (checkout): the first click of the two would
+  // open the commit's details. Anywhere else in the row, a click opens them.
   clicked(key, cx) {
     const press = this.press; this.press = null;
     if (key === "more") return this.loadMore(cx);
     const commit = this.commits[this.index.get(key)];
     if (!commit) return;
+    const hit = press ? hitLabel(this.labels.get(key), press.x, this.graphWidth(), this.labelLimit()) : null;
     if (press?.count >= 2) {
-      const hit = hitLabel(this.labels.get(key), press.x, this.graphWidth(), this.labelLimit());
       if (hit) this.checkout(hit.part, cx);
       return;
     }
+    if (hit && (hit.part.kind === "branch" || hit.part.kind === "remote")) return;
     this.pick(commit, cx);
   }
 
