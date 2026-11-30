@@ -36,7 +36,7 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 - ↑ and ↓ move the selected commit.
 - Dates read `30/01/2000`: the Date column shows each commit's day in full, in the hashes' monospace so the rows line up, and the details add the time and, for the last 30 days, how long ago (`30/01/2000 10:22 · 3h`).
 - Checking out a remote branch (`origin/main`) whose local branch sits on an older commit brings the local branch up to it by fast-forward, then checks it out. Double-click or right-click the label: on the checked-out branch it reads "Fast-forward main to origin/main". A branch with commits of its own is never moved. The checked-out branch's own label also has Pull….
-- A click on a branch's label (local or remote) doesn't open the commit's details, so double-clicking it to check it out leaves them closed. A click anywhere else in the row opens them, as before.
+- A click on a branch's label (local or remote) doesn't open the commit's details, so double-clicking it to check it out leaves them closed. A click anywhere else in the row opens them, as before, and the cursor says which: a pointer where a click opens the details, the arrow over a branch's label.
 - An open button on each changed file, which opens it in `files-edit`.
 - "Open Changes" opens the drawer on `git-changes`.
 - A Hide button in the toolbar when the layout names the node it sits in (`props.hides`), as the bottom section does; the keyboard goes back to the terminal.

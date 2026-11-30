@@ -796,6 +796,8 @@ export class Graph {
     const current = label.kind === "branch" && label.head;
     const edge = label.kind === "tag" ? t.ansi3 : label.kind === "head" ? t.accent : label.kind === "stash" ? t.muted : color;
     return h_flex().flex_none().w(label.width).h(18).rounded(5).border_1().border_color(edge).overflow_hidden()
+      // The row's pointer says a click opens the details: not on a branch's label (see clicked).
+      .when(label.kind === "branch" || label.kind === "remote", (e) => e.cursor_default())
       .when(current, (e) => e.bg(color)).when(label.kind === "head", (e) => e.bg(t.accent))
       .children(label.parts.map((part, i) => {
         const fg = current || part.kind === "head" ? t.background : part.kind === "tag" ? t.ansi3 : i > 0 || part.kind === "stash" ? t.muted : t.foreground;
@@ -811,7 +813,7 @@ export class Graph {
     const commit = this.commits[i], row = this.rows[i], color = colors[row.lane % colors.length];
     // Merge commits are muted, as Git Graph does by default.
     const fg = commit.uncommitted || commit.stash ? t.muted : commit.parents.length > 1 ? t.dim : t.foreground, found = this.find.mark(commit.hash);
-    return h_flex().id(`c-${commit.hash}`).w_full().h(this.rowH()).flex_none().pr(10).gap(LABEL.GAP).items_center().overflow_hidden()
+    return h_flex().id(`c-${commit.hash}`).w_full().h(this.rowH()).flex_none().pr(10).gap(LABEL.GAP).items_center().overflow_hidden().cursor_pointer()
       .when(commit.head, (e) => e.bg(color + "14")).when(Boolean(found), (e) => e.bg(t.accent + (found === "current" ? "47" : "1c")))
       .when(this.selected === commit.hash, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
       .child(this.graphCell(row, commit, colors, t, width))
