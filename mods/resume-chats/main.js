@@ -23,10 +23,10 @@ const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // is filled on its own, since an object made by an older build survives the reload.
 const state = (globalThis[Symbol.for("herdr.resumeChats")] ??= {});
 state.decided ??= new Set();
-state.tries ??= new Map();
+state.since ??= new Map();
 state.busySince ??= 0;
-// A terminal that can't be read this many times running is left alone.
-const MAX_TRIES = 20;
+// How long a terminal that isn't ready to tell is asked again before it is left alone.
+const GIVE_UP_MS = 5 * 60_000;
 
 export default class ResumeChats extends View {
   init(_props, cx) {
@@ -54,11 +54,10 @@ export default class ResumeChats extends View {
       for (const t of todo) {
         const key = keyOf(t), verdict = await this.check(t.address, manual);
         if (verdict === "later") {
-          const tries = (state.tries.get(key) ?? 0) + 1;
-          state.tries.set(key, tries);
-          if (tries < MAX_TRIES) continue;
+          if (!state.since.has(key)) state.since.set(key, Date.now());
+          if (Date.now() - state.since.get(key) < GIVE_UP_MS) continue;
         }
-        state.tries.delete(key);
+        state.since.delete(key);
         state.decided.add(key);
         if (typeof verdict === "string") continue;
         if (resumed.length) await cx.sleep(STAGGER_MS);
@@ -89,8 +88,10 @@ export default class ResumeChats extends View {
     const restored = String(d.pid) !== l["claude.shell"];
     if (!restored && !manual) return "skip";
     if (!d.foreground) return "later"; // the restored shell hasn't started yet
-    // Only into a bare shell: anything else in front means someone is already using it.
-    if (d.foreground.pid !== d.pid) return "skip";
+    // Only into a bare shell. A restored shell first runs its startup files' programs in front
+    // (pyenv, nvm: a second, or most of a minute right after a boot), so it is asked again;
+    // anything in front of a shell that was never lost is someone using it.
+    if (d.foreground.pid !== d.pid) return restored ? "later" : "skip";
     return { pid: d.pid, session: l["claude.session"], cwd: l["claude.cwd"] || null, transcript: l["claude.transcript"] || null };
   }
 }

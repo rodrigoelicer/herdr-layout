@@ -1,8 +1,10 @@
 #!/bin/sh
-# Keeps three labels on the herdr-core terminal this Claude session runs in, which Herdr's
+# Keeps four labels on the herdr-core terminal this Claude session runs in, which Herdr's
 # resume-chats mod reads after the terminal is lost and comes back as a bare shell:
 #   claude.session  the session id, for `claude --resume`
-#   claude.cwd      the folder it started in (sessions are stored per folder)
+#   claude.cwd      the folder it started in, where it is resumed: CLAUDE_PROJECT_DIR, not the
+#                   event's cwd, which follows the session's `cd`s (and SessionStart fires again
+#                   on every compaction)
 #   claude.transcript  the session's file, which Claude writes only once it has a message
 #   claude.shell    the terminal's process id now; a restored terminal has a new one
 # Quitting Claude (/exit, Ctrl-C, Ctrl-D: reason prompt_input_exit) or logging out removes
@@ -23,7 +25,7 @@ case "$(field hook_event_name)" in
   SessionStart)
     session=$(field session_id)
     [ -n "$session" ] || exit 0
-    hc label "$HC_TERMINAL_ID" "claude.session=$session" "claude.cwd=$(field cwd)" "claude.transcript=$(field transcript_path)" "claude.shell=$(tfield pid)" >/dev/null 2>&1
+    hc label "$HC_TERMINAL_ID" "claude.session=$session" "claude.cwd=${CLAUDE_PROJECT_DIR:-$(field cwd)}" "claude.transcript=$(field transcript_path)" "claude.shell=$(tfield pid)" >/dev/null 2>&1
     ;;
   SessionEnd)
     case "$(field reason)" in
