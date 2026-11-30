@@ -1,7 +1,7 @@
 #!/bin/sh
 # Keeps labels on the herdr-core terminal this Claude session runs in, which Herdr's sidebar
 # (mods/spaces-tree) reads:
-#   claude.model=<the model of the session's latest answer>
+#   claude.model=<the model of the session's latest answer; before the first, of its first prompt>
 # and for each running sub-agent
 #   claude.agent.<agent id>=<start, epoch seconds>|<agent type>
 #   claude.agentdesc.<agent id>=<the Agent call's description>, once known
@@ -18,6 +18,9 @@ field() { v=$(printf '%s' "$input" | plutil -extract "$1" raw -o - - 2>/dev/null
 # The model of each answer in a transcript (never Claude's "<synthetic>" placeholder): only an
 # answer's own field, not a tool argument or a request record that also says "model".
 ANSWER_MODEL='"message":{"model":"[^"<]*"'
+# The model a prompt is sent to: Claude writes it beside the prompt, as an attachment, the
+# moment it is sent. A prompt's own text has its quotes escaped, so it can't look like this.
+PROMPT_MODEL='"attachment":{"type":"model","identity":{"modelId":"[^"<]*"'
 model_of() { sed 's/.*:"\(.*\)"$/\1/'; }
 
 term=$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null) || exit 0
@@ -60,6 +63,25 @@ case "$(field hook_event_name)" in
     [ -n "$id" ] && hc label "$HC_TERMINAL_ID" "claude.agent.$id=" "claude.agentdesc.$id=" "claude.agentmodel.$id=" >/dev/null 2>&1 ;;
   Stop)
     [ -z "$id" ] && label_model ;;
+  UserPromptSubmit)
+    # A new chat's first answer can take minutes to end, so its model shows from its first
+    # prompt: read from the transcript, which Claude writes just after this hook, so it waits
+    # detached. It never replaces a label Stop has written meanwhile.
+    [ -z "$id" ] || exit 0
+    printf '%s' "$term" | grep -q '"claude\.model"' && exit 0
+    (
+      tries=0
+      while [ "$tries" -lt 40 ]; do
+        model=$(grep -o "$PROMPT_MODEL" "$transcript" 2>/dev/null | tail -1 | model_of)
+        if [ -n "$model" ]; then
+          hc get "$HC_TERMINAL_ID" --json 2>/dev/null | grep -q '"claude\.model"' ||
+            hc label "$HC_TERMINAL_ID" "claude.model=$model"
+          break
+        fi
+        sleep 0.5; tries=$((tries + 1))
+      done
+    ) </dev/null >/dev/null 2>&1 &
+    ;;
   SessionStart|SessionEnd)
     [ -z "$id" ] || exit 0
     left=$(printf '%s' "$term" | plutil -extract labels json -o - - 2>/dev/null | tr ',{}' '\n\n\n' \
