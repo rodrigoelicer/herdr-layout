@@ -69,11 +69,12 @@ const DETAIL_DEFAULT = 320, DETAIL_MIN = 120, DETAIL_ROWS = 3;
 // Above the list and the strip: the header (42), the toolbar (34) and the column headings (24), plus the border.
 const CHROME_H = 102;
 // side: which way a drag widens it. Graph's handle is on its right edge, the others' on their left.
-// Date is never narrower than a date: 30/01/2000 is 66 wide in JetBrains Mono at the rows' 11.
-const COLUMNS = { graph: { width: null, min: 24, side: 1 }, date: { width: 72, min: 72, max: 240, side: -1 },
+// Date is never narrower than a date and its time: 30 Nov 2026 22:27 is 112 wide in JetBrains Mono at the rows' 11.
+const COLUMNS = { graph: { width: null, min: 24, side: 1 }, date: { width: 118, min: 118, max: 240, side: -1 },
   author: { width: 120, min: 50, max: 400, side: -1 }, hash: { width: 66, min: 40, max: 200, side: -1 } };
-// A width saved under its column's minimum (the date column's was 36) is raised to it.
+// A width saved under its column's minimum (the date column's was 36, then 72) is raised to it.
 const withDefaults = (saved) => Object.fromEntries(Object.entries(COLUMNS).map(([k, c]) => [k, saved?.[k] == null ? c.width : Math.max(c.min, saved[k])]));
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad2 = (n) => String(n).padStart(2, "0");
 const laneColors = (t) => [t.ansi4, t.ansi2, t.ansi5, t.ansi3, t.ansi6, t.ansi1, t.ansi12, t.ansi10, t.ansi13, t.ansi11, t.ansi14, t.ansi9];
 const isRefChange = (p) => /\/(HEAD|packed-refs)$|\/refs\//.test(p);
@@ -88,15 +89,10 @@ function ago(seconds) {
   return s < 86400 * 30 ? `${Math.round(s / 86400)}d` : "";
 }
 
-// 30/01/2000, in local time.
-function day(seconds) {
-  const d = new Date(seconds * 1000);
-  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
-}
-
+// 30 Nov 2026 22:27, in local time.
 function stamp(seconds) {
   const d = new Date(seconds * 1000);
-  return `${day(seconds)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return `${pad2(d.getDate())} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 const tilde = (path, on) => (!on && path?.startsWith(home()) ? "~" + path.slice(home().length) : path);
@@ -821,8 +817,8 @@ export class Graph {
       .child(h_flex().flex_1().min_w(0).h_full().gap(LABEL.GAP).items_center().overflow_hidden()
         .children(this.labels.get(commit.hash).map((l) => this.label(l, color, t, mono)))
         .child(div().flex_1().min_w(0).truncate().text_color(fg).when(commit.head, (e) => e.font_semibold()).child(commit.subject)))
-      // In the hashes' monospace: the UI font's digits differ in width, so the slashes wouldn't line up from row to row.
-      .child(div().w(this.cols.date).flex_none().text_right().truncate().font_family(mono).text_size(11).text_color(t.dim).child(commit.uncommitted ? "*" : day(commit.time)))
+      // In the hashes' monospace: the UI font's digits differ in width, so the dates wouldn't line up from row to row.
+      .child(div().w(this.cols.date).flex_none().text_right().truncate().font_family(mono).text_size(11).text_color(t.dim).child(commit.uncommitted ? "*" : stamp(commit.time)))
       .when(this.wide, (e) => e
         .child(div().w(this.cols.author).flex_none().truncate().text_color(t.muted).child(commit.uncommitted ? "*" : commit.author))
         .child(div().w(this.cols.hash).flex_none().font_family(mono).text_size(11).text_color(t.dim).child(commit.uncommitted ? "*" : commit.hash.slice(0, 8))));
