@@ -7,6 +7,7 @@
 #                   on every compaction)
 #   claude.transcript  the session's file, which Claude writes only once it has a message
 #   claude.shell    the terminal's process id now; a restored terminal has a new one
+# The folder and the file are the chat's own when Claude was started somewhere else (below).
 # Quitting Claude (/exit, Ctrl-C, Ctrl-D: reason prompt_input_exit) or logging out removes
 # them, so a chat you closed is not reopened. A signal (shutdown, a killed terminal) ends with
 # reason "other" and keeps them: that is the case to resume.
@@ -25,7 +26,21 @@ case "$(field hook_event_name)" in
   SessionStart)
     session=$(field session_id)
     [ -n "$session" ] || exit 0
-    hc label "$HC_TERMINAL_ID" "claude.session=$session" "claude.cwd=${CLAUDE_PROJECT_DIR:-$(field cwd)}" "claude.transcript=$(field transcript_path)" "claude.shell=$(tfield pid)" >/dev/null 2>&1
+    cwd=${CLAUDE_PROJECT_DIR:-$(field cwd)}
+    transcript=$(field transcript_path)
+    # A chat resumed by its id from another folder keeps its file under the folder it started
+    # in, while Claude names one under this folder, which doesn't exist. The labels take the
+    # file that does, and the first folder it records: the chat's own, where it comes back.
+    if [ -n "$transcript" ] && [ ! -f "$transcript" ]; then
+      for f in "$(dirname "$(dirname "$transcript")")"/*/"$session.jsonl"; do
+        [ -f "$f" ] || continue
+        transcript=$f
+        started=$(grep -m1 -o '"cwd":"[^"]*"' "$f" | head -1 | sed 's/^"cwd":"//; s/"$//')
+        [ -d "$started" ] && cwd=$started
+        break
+      done
+    fi
+    hc label "$HC_TERMINAL_ID" "claude.session=$session" "claude.cwd=$cwd" "claude.transcript=$transcript" "claude.shell=$(tfield pid)" >/dev/null 2>&1
     ;;
   SessionEnd)
     case "$(field reason)" in

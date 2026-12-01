@@ -96,7 +96,9 @@ folder, in the `env` block of `~/.claude/settings.json` (a folder of mods loads 
 `claude-mods/resume-chats` labels the herdr-core terminal each chat runs in
 (`claude.session`, `claude.cwd`, `claude.transcript`, `claude.shell`; `hc get <t>` shows
 them), and `mods/resume-chats` reads them when the terminal comes back. A chat already open
-when this was set up has no labels until Claude starts again in that tab.
+when this was set up has no labels until Claude starts again in that tab. A chat resumed by
+its id from another folder is labelled with the folder it started in and its file there, so
+it comes back in its own folder.
 
 `claude-mods/background-agents` labels the same terminal with the chat's model
 (`claude.model`) and each sub-agent it has running (`claude.agent.<id>`, plus

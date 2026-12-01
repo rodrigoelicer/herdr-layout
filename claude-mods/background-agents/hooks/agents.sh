@@ -28,6 +28,14 @@ term=$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null) || exit 0
 [ "$(printf '%s' "$term" | plutil -extract foreground.pid raw -o - - 2>/dev/null)" = "$PPID" ] || exit 0
 
 transcript=$(field transcript_path)
+# A chat resumed by its id from another folder keeps its file under the folder it started in,
+# while Claude names one under this folder, which doesn't exist: read the one that does. (A
+# new chat has no file anywhere until its first message.)
+if [ -n "$transcript" ] && [ ! -f "$transcript" ]; then
+  for f in "$(dirname "$(dirname "$transcript")")"/*/"$(field session_id).jsonl"; do
+    [ -f "$f" ] && transcript=$f && break
+  done
+fi
 label_model() {
   model=$(tail -c 300000 "$transcript" 2>/dev/null | grep -o "$ANSWER_MODEL" | tail -1 | model_of)
   [ -n "$model" ] && hc label "$HC_TERMINAL_ID" "claude.model=$model" >/dev/null 2>&1
