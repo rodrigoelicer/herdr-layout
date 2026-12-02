@@ -15,8 +15,12 @@ import { View, div } from "gpui-kit";
 import { terminals, hc, exec, checking, notify, nextCommand } from "herdr";
 
 const POLL_MS = 3_000;
-// Starting several Claudes at once spikes CPU and memory; space them out.
+// Starting several Claudes at once spikes CPU and memory, and a Claude that starts on a busy
+// machine never shows its state: it asks the terminal once, as it starts, whether it takes
+// status reports, and gives up after 2 s. So the chats start one at a time: the next waits
+// until the one before it has reported, SETTLE_MS at most.
 const STAGGER_MS = 1_500;
+const SETTLE_MS = 20_000;
 const SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // On globalThis so a reload (saving a file) doesn't check or resume anything twice. Each field
@@ -60,7 +64,7 @@ export default class ResumeChats extends View {
         state.since.delete(key);
         state.decided.add(key);
         if (typeof verdict === "string") continue;
-        if (resumed.length) await cx.sleep(STAGGER_MS);
+        if (resumed.length) await settled(cx, resumed[resumed.length - 1]);
         if (await resume(t.address, verdict)) resumed.push(t.address);
       }
     } finally {
@@ -105,6 +109,21 @@ async function resume(address, { pid, session, cwd, transcript }) {
     const command = `${cwd ? `cd ${quote(cwd)} && ` : ""}claude${saved ? ` --resume ${session}` : ""}`;
     return (await hc(["send", address, command])).code === 0;
   } catch { return false; }
+}
+
+// Waits until the chat in `address` has reported its state to the terminal: at least
+// STAGGER_MS, at most SETTLE_MS. A terminal's `reported` starts false again when it is restored.
+async function settled(cx, address) {
+  const until = Date.now() + SETTLE_MS;
+  await cx.sleep(STAGGER_MS);
+  while (Date.now() < until) {
+    state.busySince = Date.now(); // the sweep is still going: no other one starts
+    try {
+      const r = await hc(["get", address, "--json"]);
+      if (r.code === 0 && JSON.parse(r.stdout).reported) return;
+    } catch { /* asked again */ }
+    await cx.sleep(1_000);
+  }
 }
 
 const keyOf = (t) => `${t.address} ${t.labels["claude.session"]} ${t.labels["claude.shell"] ?? ""}`;

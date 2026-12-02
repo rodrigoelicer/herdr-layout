@@ -1,11 +1,12 @@
 // Modified from Herdr's built-in `agents` mod (Apache License 2.0, see LICENSES/Apache-2.0.txt).
 // The agents under each space in the sidebar: every agent of a space, joined to the space's
 // avatar by tree lines, and under each agent the terminals it started and the sub-agents
-// running inside its Claude session (see claudeAgents).
+// running inside its Claude session (see claudeAgents). An agent that reports no state is
+// listed too, from its pane (see silentAgents).
 
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, focused, run, setAgentOrder } from "herdr";
+import { agents, terminals, focused, run, setAgentOrder, knownAgents } from "herdr";
 
 // Drops what an agent puts before its title: a status glyph or spinner and the separator
 // after it ("✦  Working", "⠋ - Thinking"), and Codex's blinking "[ ! ] " / "[ . ] " mark.
@@ -70,6 +71,22 @@ export const claudeKey = () => terminals()
   .map((k) => Object.entries(k.labels ?? {}).filter(([key]) => key.startsWith("claude.agent") || key === MODEL).map(([key, value]) => (key === MODEL ? `${key}=${value}` : key)).join(","))
   .join("|");
 
+// Agent programs that report no state, which agents() leaves out: each one's pane stands in
+// for it. Claude asks the terminal once, as it starts, whether it takes reports, and gives up
+// after 2 s; one that started on a busy machine (several resumed at once after a boot) never
+// reports, however long it runs. A pane's `program.agent` is true only once it reports, so
+// the program is told by its key, among `known`: the programs people start as agents.
+// `tabAt`: each tab's space and place in it.
+function silentAgents(ps, tabAt, listed, known) {
+  return ps.flatMap((p) => {
+    const at = tabAt.get(p.tab);
+    if (!at || !p.terminal || !known.has(p.program?.key) || p.status || listed.has(p.terminal)) return [];
+    return [{ address: p.terminal, pane: p.pane, space: at.space, tab: p.tab, status: null, app: p.app, program: p.program, title: p.title, focused: p.focused, silent: true }];
+  });
+}
+
+const SILENT = "Not reporting its state. Quit it and start it again to see when it works or needs you.";
+
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 // A sub-agent without a pane isn't in agents(): its raw word, error counting as
 // blocked. It's never done: it reports to its parent, and the parent's done is the news.
@@ -98,6 +115,7 @@ function icon(p, size, color) {
 // An agent's state at the end of its row. compact: a ! for blocked where there's no room
 // for "Needs you".
 export function status(t, a, compact = false) {
+  if (a.silent) return div().size(14).flex_none().text_size(10.5).text_color(t.dim).flex().items_center().justify_center().child("?");
   const color = t[a.status] ?? t.dim;
   if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
   if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
@@ -147,6 +165,9 @@ export class AgentTree {
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
     this.key = claudeKey();
+    // Keys of the programs people start as agents ("claude", "codex"); clearing `key` redraws.
+    this.known = new Set();
+    knownAgents().then((list) => { this.known = new Set(list.map((p) => p.key)); this.key = null; }).catch(() => {});
   }
 
   // True when a Claude session's labels changed since the last look: a label change may
@@ -192,11 +213,19 @@ export class AgentTree {
   // pane), without a kept sub-agent, which its parent's tree shows, and what each row reads.
   // `ps`, `sp`: panes() and spaces(), read once by the caller.
   prepare(ps, sp) {
-    const list = agents();
-    this.listed = new Map(list.map((a) => [a.address, a.status]));
+    const reported = agents();
+    this.listed = new Map(reported.map((a) => [a.address, a.status]));
     this.all = terminals();
     this.now = Date.now();
-    this.track(list, this.now);
+    this.track(reported, this.now);
+    const tabAt = new Map(sp.flatMap((s) => s.tabs.map((tab, i) => [tab.id, { space: s.id, index: i }])));
+    const silent = silentAgents(ps, tabAt, this.listed, this.known);
+    // A silent one goes where its pane is: by tab, then by pane.
+    const paneAt = new Map(ps.map((p, i) => [p.pane, i]));
+    const place = (a) => [tabAt.get(a.tab)?.index ?? 0, paneAt.get(a.pane) ?? 0];
+    const list = silent.length
+      ? [...reported, ...silent].sort((x, y) => place(x)[0] - place(y)[0] || place(x)[1] - place(y)[1])
+      : reported;
     const nested = new Set(list.flatMap((a) => this.tree(a.address).map((s) => s.t.address)));
     const shown = list.filter((a) => !nested.has(a.address));
     this.bySpace = new Map();
@@ -275,8 +304,8 @@ export class AgentTree {
 
   row(t, a, kind, base, subs) {
     const pic = icon(a.program, 16, t.foreground);
-    const when = this.changed[a.address]?.at ?? 0;
-    const idle = a.status === "idle" && !a.focused;
+    const when = a.silent ? 0 : this.changed[a.address]?.at ?? 0;
+    const idle = (a.silent || a.status === "idle") && !a.focused;
     // An agent on another machine (`vps/t7`) says which.
     const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
     const chip = modelChip(t, this.all.find((k) => k.address === a.address)?.labels?.[MODEL]);
@@ -292,6 +321,7 @@ export class AgentTree {
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
+      .when(Boolean(a.silent), (el) => el.tooltip(SILENT))
       .child(line(t, kind, 30, 0))
       .when(Boolean(pic), (el) => el.child(div().flex_none().mr(8).child(pic)))
       .child(div().flex_1().min_w(0).mr(6).truncate().text_color(idle ? t.muted : t.foreground).child(this.names.get(a.address) ?? ""))
@@ -344,7 +374,7 @@ export class AgentTree {
       .when(a.focused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
-      .tooltip(this.names.get(a.address) ?? "")
+      .tooltip(`${this.names.get(a.address) ?? ""}${a.silent ? " (not reporting its state)" : ""}`)
       .child(icon(a.program, 12, t.foreground) ?? div())
       .child(status(t, a, true)));
   }
