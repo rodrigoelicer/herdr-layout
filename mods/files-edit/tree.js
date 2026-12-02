@@ -1,13 +1,17 @@
 // The focused terminal's folder as a lazy tree in the right drawer. Clicking a file opens it in a tab
 // of its own, or goes to the tab that already shows it; Cmd-click or Ctrl-click shows it in an
 // editor pane beside this tab's terminals instead. The field above the tree searches the whole
-// folder by name or path (search.js), and its results open the same way.
+// folder by name or path (search.js), and its results open the same way. Files dropped from
+// Finder are copied into the folder they land on (drop.js), and a right-click offers Reveal in
+// Finder (menu.js).
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, watchFolder, theme, window, run, layout } from "herdr";
+import { spaces, panes, focused, exec, watchFolder, theme, window, run, layout, openOverlay, notify } from "herdr";
 import { state, baseName, slots, slotOfPane, recordSlot, requestOpen, takeAsk, loadDrafts, saveDrafts } from "./common.js";
 import { loadIcons, iconPath, isLight } from "./icons.js";
 import { LIST, index, matching } from "./search.js";
+import { copyInto } from "./drop.js";
+import { MENU } from "./menu.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -130,7 +134,9 @@ export class Tree {
 
   // Cmd-W / Cmd-Shift-W while the tree has the keyboard (keys.json's mod:files-edit) do what
   // they do anywhere else, unless an editor pane is focused: that pane answers for itself.
-  command(name) {
+  // "replace" answers the dialog a drop onto taken names opens.
+  command(name, cx) {
+    if (name === "replace") return this.replaceConfirmed(cx);
     if (name !== "close" && name !== "close-pane") return;
     const pane = focused()?.pane;
     if (pane && slotOfPane(pane)) return;
@@ -362,6 +368,58 @@ export class Tree {
     else if (Date.now() > pending.until) this.pendingSlot = null;
   }
 
+  // Files dropped from Finder are copied into the folder they land on: `folder` is its path
+  // under the root, "" for the root itself. A name already there is replaced only after asking.
+  dropped(paths, folder, cx, replace = false) {
+    const context = this.context, now = Date.now();
+    // One drop reaches the row and the panel behind it: the row's comes first and is the one kept.
+    if (!paths?.length || !context?.cwd || (!replace && now - (this.droppedAt ?? 0) < 200)) return;
+    this.droppedAt = now;
+    if (context.on) return notify({ title: "Can't copy here", body: "Dropped files can only be copied into a folder on this Mac.", level: "warning" });
+    const dir = folder ? `${context.cwd}/${folder}` : context.cwd, where = baseName(dir);
+    const named = (names) => names.length === 1 ? names[0] : `${names.length} items`;
+    cx.spawn(async cx => {
+      let done;
+      try { done = await copyInto(dir, paths, replace); }
+      catch (e) { return notify({ title: "Couldn't copy", body: String(e), level: "error" }); }
+      if (done.copied.length) {
+        notify({ title: `Copied ${named(done.copied)} to ${where}`, level: "success", timeout: 3000 });
+        if (this.current(context)) {
+          // The folder opens to show what landed in it.
+          const parts = folder ? folder.split("/") : [];
+          parts.forEach((_p, i) => this.folders.add(parts.slice(0, i + 1).join("/")));
+          context.catchUp = context.filesStale = true;
+          this.refresh(cx);
+        }
+      }
+      if (done.failed.length) notify({ title: `Couldn't copy ${named(done.failed)}`, body: done.error, level: "error" });
+      if (done.inside.length) notify({ title: `Couldn't copy ${named(done.inside)}`, body: "A folder can't be copied into itself.", level: "warning" });
+      if (done.exists.length) {
+        const taken = new Set(done.exists);
+        this.pendingReplace = { context, folder, paths: paths.filter(p => taken.has(baseName(p.replace(/\/+$/, "")))) };
+        openOverlay({ mod: "confirm", kind: "dialog", width: 440, height: 190, props: {
+          title: `Replace ${named(done.exists)}?`,
+          detail: `${where} already has ${done.exists.length === 1 ? "an item" : "items"} named ${done.exists.join(", ")}. Replacing can't be undone.`,
+          command: { name: "files-edit.replace" },
+        } });
+      }
+      cx.notify();
+    });
+  }
+
+  replaceConfirmed(cx) {
+    const pending = this.pendingReplace;
+    this.pendingReplace = null;
+    if (pending && this.context === pending.context) this.dropped(pending.paths, pending.folder, cx, true);
+  }
+
+  // A right-click's menu for the file or folder at `full` (menu.js). Finder shows only this Mac's files.
+  menu(full, cx) {
+    cx.stop_propagation();
+    if (this.on) return;
+    openOverlay({ mod: "files-edit", kind: "popup", at: "pointer", width: MENU.width, height: MENU.height, props: { menu: { path: full } } });
+  }
+
   // What is searched for, lowercase: nothing while the field is empty or was typed for another folder.
   query() {
     const text = this.input.value().trim().toLowerCase();
@@ -479,6 +537,8 @@ export class Tree {
         .hover(s => s.bg(t.hover))
         .tooltip(path)
         .on_click((e) => this.open(path, e.modifiers.platform || e.modifiers.control))
+        .on_mouse_down("right", (_e, cx) => this.menu(full, cx))
+        .on_drop((e, cx) => this.dropped(e.paths, cut < 0 ? "" : path.slice(0, cut), cx))
         .child(icon ? image(icon).size(16).flex_none() : svg("mods/files-edit/file.svg").size(14).flex_none().text_color(t.muted))
         .child(div().min_w(0).truncate().child(name))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(cut < 0 ? "" : path.slice(0, cut)))
@@ -503,6 +563,9 @@ export class Tree {
         .when(full === shown, el => el.bg(t.selected))
         .hover(s => s.bg(t.hover))
         .on_click((e, cx) => entry.dir ? this.toggle(path, cx) : this.open(path, e.modifiers.platform || e.modifiers.control))
+        .on_mouse_down("right", (_e, cx) => this.menu(full, cx))
+        // Onto a folder: into it. Onto a file: beside it.
+        .on_drop((e, cx) => this.dropped(e.paths, entry.dir ? path : prefix, cx))
         .child(entry.dir ? svg(`mods/files-edit/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
         .child(icon ? image(icon).size(16).flex_none()
           : svg(`mods/files-edit/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))
@@ -520,11 +583,13 @@ export class Tree {
     this.openAsked();
     this.resolvePending();
     const t = theme();
-    const panel = v_flex().id("files-sidebar").size_full().min_h(0).bg(t.chrome).text_color(t.foreground).text_size(13);
+    // A drop anywhere else on the panel lands in the folder the tree shows.
+    const panel = v_flex().id("files-sidebar").size_full().min_h(0).bg(t.chrome).text_color(t.foreground).text_size(13)
+      .on_drop((e, cx) => this.dropped(e.paths, "", cx));
     if (hidden()) return panel;
     // The folder the tree shows (it follows the focused terminal); the tab above names the section.
     const head = h_flex().id("files-head").px(14).h(26).flex_none().items_center().text_size(11).text_color(t.dim)
-      .when(Boolean(this.root), (e) => e.tooltip(this.root))
+      .when(Boolean(this.root), (e) => e.tooltip(this.root).on_mouse_down("right", (_e, cx) => this.menu(this.root, cx)))
       .child(div().flex_1().min_w(0).truncate().child(this.root ? baseName(this.root) : ""));
     const here = this.editorHere(), shown = here ? state.editors.get(here.slot)?.file ?? null : null;
     const unsaved = new Set(state.drafts.keys());
