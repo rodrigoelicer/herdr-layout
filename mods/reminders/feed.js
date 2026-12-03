@@ -96,9 +96,9 @@ export function dueLabel(at, now) {
 
 export const SNOOZES = [
   { id: "hour", label: "1 hour", at: (now) => now + 3_600_000 },
-  { id: "tomorrow", label: "Tomorrow 9:00", at: (now) => dayAt(now, 1, 9) },
+  { id: "tomorrow", label: "Tomorrow 10:00", at: (now) => dayAt(now, 1, 10) },
   // The coming Monday, a week ahead on a Monday.
-  { id: "monday", label: "Monday 9:00", at: (now) => dayAt(now, (8 - new Date(now).getDay()) % 7 || 7, 9) },
+  { id: "monday", label: "Monday 10:00", at: (now) => dayAt(now, (8 - new Date(now).getDay()) % 7 || 7, 10) },
 ];
 
 // Pending ones by when they're due, split into due, later today and later; done ones last
