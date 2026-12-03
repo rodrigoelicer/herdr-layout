@@ -1,0 +1,5 @@
+{
+  "name": "reminders",
+  "version": "0.1.0",
+  "description": "Sets reminders for Herdr's Reminders panel: what to do, when, and the first message of the Claude chat that does it."
+}

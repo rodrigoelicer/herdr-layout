@@ -1,16 +1,18 @@
 // The rail on the window's right edge: Files, Changes and, in a space whose project has a compose
-// project (the project mod publishes "project.spaces"), Docker; and Calendar. Each opens the
+// project (the project mod publishes "project.spaces"), Docker; Calendar; and Reminders. Each opens the
 // drawer beside the rail on that tool; pressing the open one closes the drawer. Changes counts
 // the changed files ("git-changes.count"), Docker's dot is its compose project's worst state
 // ("docker.health") and Calendar shows a meeting on now (a green dot) and the minutes to the next
-// one within 30 in amber ("calendar.alert"), so all three read with the drawer closed.
+// one within 30 in amber ("calendar.alert"), and Reminders the number due in amber
+// ("reminders.due"), so all four read with the drawer closed.
 //
 // The drawer is a column ("drawer" in the layout) with one block per tool: the picked one fills
 // it and the others are at 0 px, as is the whole drawer
 // while closed, never hidden, because Herdr starts a copy only once it shows and a hidden one
 // hears no commands: so Git Changes keeps reading its repo for the count. Each space remembers
 // whether its drawer was open and on which tool. Commands (also in the palette): `rail.files`,
-// `rail.changes`, `rail.docker`, `rail.calendar` (open on that tool) and `rail.toggle`.
+// `rail.changes`, `rail.docker`, `rail.calendar`, `rail.reminders` (open on that tool) and
+// `rail.toggle`.
 import { View, div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { layout, run, theme, nextCommand, checking, shared, spaces } from "herdr";
@@ -21,6 +23,7 @@ const TOOLS = [
   { id: "drawer-changes", command: "changes", label: "Changes", icon: "mods/git-changes/changes.svg" },
   { id: "drawer-docker", command: "docker", label: "Docker", icon: "mods/docker/docker.svg" },
   { id: "drawer-calendar", command: "calendar", label: "Calendar", icon: "mods/calendar/calendar.svg" },
+  { id: "drawer-reminders", command: "reminders", label: "Reminders", icon: "mods/reminders/bell.svg" },
 ];
 // "12 min", "1 h 5 min", as the calendar writes a countdown.
 const span = (ms) => { const m = Math.max(1, Math.round(ms / 60_000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`; };
@@ -113,11 +116,13 @@ export default class Rail extends View {
     const meeting = alert?.current?.find((e) => e.start <= now && now < e.end) ?? null;
     const next = alert?.next && alert.next.start > now ? alert.next : null;
     const meetings = [meeting && `${meeting.title}: ${span(meeting.end - now)} left`, next && `${next.title} in ${span(next.start - now)}`].filter(Boolean).join(" · ");
+    const reminders = shared("reminders.due"), due = Number(reminders?.count) || 0;
     const button = (tool) => {
       const active = on === tool;
       const tip = tool.command === "changes" && count ? `Changes: ${count} file${count === 1 ? "" : "s"}`
         : tool.command === "docker" && health ? `Docker: ${health.up} of ${health.total} containers running`
         : tool.command === "calendar" && meetings ? `Calendar: ${meetings}`
+        : tool.command === "reminders" && due ? `Reminders: ${due} due (${(reminders.titles ?? []).join(" · ")}${due > (reminders.titles ?? []).length ? " · …" : ""})`
         : tool.label;
       return div().id(`rail-${tool.command}`).relative().size(32).flex_none().flex().items_center().justify_center().rounded(7)
         .cursor_pointer().bg(active ? t.selected : t.chrome).text_color(active ? t.foreground : t.dim)
@@ -134,7 +139,10 @@ export default class Rail extends View {
           .bg(t.ansi2).border_2().border_color(active ? t.selected : t.chrome)))
         .when(tool.command === "calendar" && Boolean(next), (e) => e.child(div().absolute().top(0).right(-2).min_w(15).h(14).px(3)
           .flex().items_center().justify_center().rounded(7).bg(t.ansi3)
-          .text_size(9.5).font_semibold().text_color(t.background).child(`${Math.max(1, Math.round((next.start - now) / 60_000))}m`)));
+          .text_size(9.5).font_semibold().text_color(t.background).child(`${Math.max(1, Math.round((next.start - now) / 60_000))}m`)))
+        .when(tool.command === "reminders" && due > 0, (e) => e.child(div().absolute().top(1).right(0).min_w(15).h(14).px(3)
+          .flex().items_center().justify_center().rounded(7).bg(t.ansi3)
+          .text_size(9.5).font_semibold().text_color(t.background).child(due > 99 ? "99+" : String(due))));
     };
     return v_flex().size_full().pt(8).gap(6).items_center().bg(t.chrome).children(offered(space).map(button));
   }

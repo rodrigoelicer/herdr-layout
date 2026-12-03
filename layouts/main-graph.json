@@ -204,6 +204,16 @@
                   "size": {
                     "px": 0
                   }
+                },
+                {
+                  "id": "drawer-reminders",
+                  "type": "block",
+                  "content": {
+                    "mod": "reminders"
+                  },
+                  "size": {
+                    "px": 0
+                  }
                 }
               ],
               "size": {
@@ -280,6 +290,19 @@
               "type": "block",
               "content": {
                 "mod": "calendar",
+                "props": {
+                  "view": "status"
+                }
+              },
+              "size": {
+                "px": 0
+              }
+            },
+            {
+              "id": "status-reminders",
+              "type": "block",
+              "content": {
+                "mod": "reminders",
                 "props": {
                   "view": "status"
                 }

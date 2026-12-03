@@ -5,6 +5,7 @@
     { "title": "Show Git Changes", "command": "rail.changes", "words": "git changes source control stage commit drawer" },
     { "title": "Show Docker", "command": "rail.docker", "words": "docker containers compose project stack drawer" },
     { "title": "Show Calendar", "command": "rail.calendar", "words": "calendar meetings agenda today schedule drawer" },
-    { "title": "Toggle the right drawer", "command": "rail.toggle", "words": "drawer panel files changes docker side" }
+    { "title": "Show Reminders", "command": "rail.reminders", "words": "reminders remind todo later due snooze drawer" },
+    { "title": "Toggle the right drawer", "command": "rail.toggle", "words": "drawer panel files changes docker calendar reminders side" }
   ]
 }

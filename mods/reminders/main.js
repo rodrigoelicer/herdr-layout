@@ -1,0 +1,268 @@
+// Reminders: something to do at a set time and, when it has them, the folder to do it in and
+// the first message for the Claude chat that does it. Claude Code adds them
+// (claude-mods/reminders: "remind me on Monday to…"); this lists them in the right drawer (the
+// rail mod opens it): due, later today, upcoming, and done folded at the bottom. A click on one
+// shows its notes, links and Claude's message, with Open (a new tab in its folder running Claude
+// with that message), Done and Snooze. With props {view: "status"} it draws nothing: a zero-width
+// copy in the status bar that posts a toast with a sound when one falls due (or on start, for one
+// that fell due while Herdr was closed) and publishes "reminders.due" for the rail's button. Only
+// that copy does, so nothing fires twice.
+import { View, div, svg } from "gpui-kit";
+import { v_flex, h_flex, Scrollbar } from "gpui-base";
+import { theme, notify, shared, setShared, checking, props, exec, settings, layout, run, spaces, home, watchFolder } from "herdr";
+import { DIR, load, update, groups, dueLabel, dateLabel, iso, SNOOZES } from "./feed.js";
+
+// Checks for one falling due and refreshes the countdowns; re-reads in case the folder watch
+// was reclaimed.
+const EVERY = 30_000;
+const SOUND = "Glass";
+const PROMPT_SHORT = 600, DONE_SHOWN = 20;
+// This copy's block in the drawer, at 0 px while another tool is picked or the drawer is closed.
+const BLOCK = "drawer-reminders", DRAWER = "drawer";
+const find = (node, id) => (node?.id === id ? node : (node?.children ?? []).reduce((found, child) => found ?? find(child, id), null));
+const icon = (name) => `mods/reminders/${name}.svg`;
+const stop = (_e, cx) => cx.stop_propagation();
+const trim = (p) => (p ? p.replace(/\/+$/, "") : p);
+const tilde = (p) => (p && (p === home() || p.startsWith(`${home()}/`)) ? `~${p.slice(home().length)}` : p);
+const folderName = (p) => (p ? trim(p).split("/").pop() || p : null);
+const key = (r) => `${r.id}@${r.due}`;
+
+// Silent when Herdr's own sounds are off (Settings > Play sounds).
+function chime() {
+  if (settings()?.sounds?.enabled === false) return;
+  exec("/usr/bin/afplay", [`/System/Library/Sounds/${SOUND}.aiff`]).catch(() => {});
+}
+
+function store(name, value) {
+  try { if (value === undefined) return JSON.parse(localStorage.getItem(name) ?? "null"); localStorage.setItem(name, JSON.stringify(value)); }
+  catch { return null; }
+}
+
+export default class Reminders extends View {
+  init(_props, cx) {
+    this.status = props()?.view === "status";
+    this.list = null; this.error = null; this.skipped = 0;
+    this.open = null; this.snoozing = null; this.showDone = false;
+    // Which reminders already had their toast, by id and due time: snoozing one gives it a new one.
+    this.reminded = new Set((this.status && store("reminded")) || []);
+    this.published = JSON.stringify(shared("reminders.due") ?? null);
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      // The folder must exist before it can be watched; Claude's side writes into it.
+      await exec("mkdir", ["-p", DIR]).catch(() => {});
+      await this.reload(cx);
+      for (;;) {
+        await watchFolder(DIR);
+        await this.reload(cx);
+      }
+    });
+    cx.timer.every(EVERY, (cx) => { cx.spawn(async (cx) => { await this.reload(cx); }); });
+  }
+
+  async reload(cx) {
+    const r = await load();
+    if (r.reminders) { this.list = r.reminders; this.skipped = r.skipped; }
+    this.error = r.error;
+    if (this.status && this.list) { this.remind(Date.now()); this.publish(Date.now()); }
+    cx.notify();
+  }
+
+  // Written only when it changes: every write redraws every mod.
+  publish(now) {
+    const g = groups(this.list, now), next = g.today[0] ?? g.later[0] ?? null;
+    const value = { count: g.due.length, titles: g.due.slice(0, 3).map((r) => r.title), next: next ? { title: next.title, at: next.at } : null };
+    const text = JSON.stringify(value);
+    if (text !== this.published) { this.published = text; setShared("reminders.due", value); }
+  }
+
+  // One toast per reminder as it falls due (one for all when more than two come at once), and
+  // one sound. A click opens the drawer on Reminders.
+  remind(now) {
+    const due = groups(this.list, now).due, keys = new Set(due.map(key));
+    let changed = false;
+    for (const k of this.reminded) if (!keys.has(k)) { this.reminded.delete(k); changed = true; }
+    const fresh = due.filter((r) => !this.reminded.has(key(r)));
+    if (fresh.length) {
+      for (const r of fresh) this.reminded.add(key(r));
+      changed = true;
+      const action = { name: "rail.reminders" };
+      if (fresh.length <= 2) {
+        for (const r of fresh) {
+          const late = now - r.at >= 5 * 60_000 ? `Was due ${dateLabel(r.at, now)}` : "Due now";
+          const where = r.folder ? ` · ${folderName(r.folder)}` : "";
+          notify({ title: r.title, body: `${late}${where}. Click to see it.`, level: "info", timeout: 600_000, action });
+        }
+      } else {
+        notify({ title: `${fresh.length} reminders due`, body: fresh.map((r) => r.title).join(" · "), level: "info", timeout: 600_000, action });
+      }
+      chime();
+    }
+    if (changed) store("reminded", [...this.reminded]);
+  }
+
+  // ---- Actions ----
+
+  change(cx, what, fn) {
+    cx.spawn(async (cx) => {
+      try { await update(fn); }
+      catch (e) { notify({ title: `Reminder not ${what}`, body: String(e?.message ?? e), level: "error" }); }
+      await this.reload(cx);
+    });
+  }
+
+  done(r, cx) { this.open = null; this.change(cx, "marked done", (list) => list.map((x) => (x.id === r.id ? { ...x, status: "done", done_at: iso(Date.now()) } : x))); }
+  undo(r, cx) { this.change(cx, "reopened", (list) => list.map((x) => (x.id === r.id ? { ...x, status: "pending", done_at: undefined } : x))); }
+  remove(r, cx) { this.open = null; this.change(cx, "removed", (list) => list.filter((x) => x.id !== r.id)); }
+  snooze(r, at, cx) {
+    this.open = null; this.snoozing = null;
+    this.change(cx, "snoozed", (list) => list.map((x) => (x.id === r.id ? { ...x, due: iso(at) } : x)));
+  }
+
+  // A new tab running Claude with the reminder's message: in the space already in its folder,
+  // else a new space there; without a folder, in the shown space.
+  start(r) {
+    const folder = trim(r.folder) || null;
+    const args = { argv: ["claude"], ...(r.prompt ? { task: r.prompt } : {}), ...(folder ? { folder } : {}) };
+    const space = folder ? spaces().find((s) => !s.machine && trim(s.folder) === folder) : spaces().find((s) => s.active);
+    try {
+      if (space || !folder) run("tab.new", { ...args, ...(space ? { space: space.id } : {}) });
+      else run("space.new", args);
+    } catch (e) {
+      notify({ title: "Claude not started", body: String(e?.message ?? e), level: "error" });
+    }
+  }
+
+  // ---- View ----
+
+  render(cx) {
+    if (this.status) return div();
+    // Out of sight it draws nothing, and it shows again with the first due one open.
+    const px = (id) => find(layout(), id)?.size?.px;
+    const shown = px(BLOCK) !== 0 && px(DRAWER) !== 0;
+    if (shown && !this.shown) {
+      this.snoozing = null;
+      this.open = this.list ? groups(this.list, Date.now()).due[0]?.id ?? null : null;
+    }
+    this.shown = shown;
+    if (!shown) return div();
+    return this.panel(theme(), Date.now());
+  }
+
+  button(id, label, action, t, opts = {}) {
+    const { glyph = null, solid = false, on = false } = opts;
+    return h_flex().id(id).h(26).px(9).gap(5).flex_none().items_center().rounded(6).text_size(12).cursor_pointer()
+      .when(solid, (el) => el.bg(t.solid).text_color(t.solid_foreground))
+      .when(!solid, (el) => el.border_1().border_color(on ? t.input : t.border).bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted)
+        .hover((s) => s.bg(t.hover).text_color(t.foreground)))
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); cx.notify(); })
+      .when(Boolean(glyph), (el) => el.child(svg(icon(glyph)).size(13)))
+      .child(label);
+  }
+
+  details(r, kind, t, now) {
+    const parts = [];
+    if (r.notes) parts.push(div().w_full().text_size(12).text_color(t.foreground).child(r.notes));
+    const links = (Array.isArray(r.links) ? r.links : []).filter((l) => typeof l?.url === "string");
+    if (links.length) parts.push(v_flex().gap(3).children(links.map((l, i) => h_flex().id(`rem-link-${r.id}-${i}`).min_w(0).gap(6).items_center()
+      .text_size(12).text_color(t.accent).cursor_pointer().hover((s) => s.text_color(t.foreground))
+      .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); exec("open", [l.url]).catch(() => {}); })
+      .child(svg(icon("external-link")).size(12).flex_none())
+      .child(div().min_w(0).truncate().child(l.label || l.url.replace(/^https?:\/\//, ""))))));
+    if (r.prompt) {
+      const text = r.prompt.length > PROMPT_SHORT ? `${r.prompt.slice(0, PROMPT_SHORT).trimEnd()}…` : r.prompt;
+      parts.push(v_flex().gap(3)
+        .child(div().text_size(11).text_color(t.dim).child(`Open starts Claude in ${tilde(trim(r.folder)) || "the shown space"} with:`))
+        .child(div().w_full().pl(8).border_l(2).border_color(t.border).text_size(11.5).text_color(t.muted).child(text)));
+    } else if (r.folder) {
+      parts.push(div().text_size(11).text_color(t.dim).child(`Open starts Claude in ${tilde(trim(r.folder))}.`));
+    }
+    if (kind === "done") {
+      parts.push(h_flex().gap(6).flex_wrap()
+        .child(this.button(`rem-undo-${r.id}`, "Not done", (cx) => this.undo(r, cx), t, { glyph: "undo" }))
+        .child(this.button(`rem-remove-${r.id}`, "Remove", (cx) => this.remove(r, cx), t, { glyph: "trash" })));
+    } else {
+      const snoozing = this.snoozing === r.id;
+      parts.push(h_flex().gap(6).flex_wrap()
+        .child(this.button(`rem-start-${r.id}`, "Open in Claude", () => this.start(r), t, { solid: true }))
+        .child(this.button(`rem-done-${r.id}`, "Done", (cx) => this.done(r, cx), t, { glyph: "check" }))
+        .child(this.button(`rem-snooze-${r.id}`, "Snooze", () => { this.snoozing = snoozing ? null : r.id; }, t, { glyph: "alarm-clock", on: snoozing })));
+      if (snoozing) parts.push(h_flex().gap(6).flex_wrap().children(SNOOZES.map((s) =>
+        this.button(`rem-snooze-${r.id}-${s.id}`, s.label, (cx) => this.snooze(r, s.at(now), cx), t))));
+    }
+    return v_flex().pl(18).gap(10).children(parts);
+  }
+
+  row(r, kind, t, now) {
+    const open = this.open === r.id, done = kind === "done";
+    const when = done ? `Done ${dateLabel(Date.parse(r.done_at ?? "") || r.at, now)}` : dueLabel(r.at, now);
+    const sub = [when, folderName(r.folder)].filter(Boolean).join(" · ");
+    const mark = done ? svg(icon("check")).size(12).text_color(t.dim)
+      : div().size(8).rounded(4).bg(kind === "due" ? t.ansi3 : kind === "today" ? t.accent : t.dim);
+    return v_flex().id(`rem-${r.id}`).flex_none().px(8).py(7).gap(9).rounded(7).cursor_pointer()
+      .when(open, (el) => el.bg(t.selected)).hover((s) => s.bg(open ? t.selected : t.hover))
+      .on_click((_e, cx) => { this.open = open ? null : r.id; this.snoozing = null; cx.notify(); })
+      .child(h_flex().gap(10).items_start()
+        .child(div().w(8).h(17).flex_none().flex().items_center().justify_center().child(mark))
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(div().min_w(0).when(!open, (el) => el.truncate()).when(done, (el) => el.text_color(t.muted)).child(r.title))
+          .child(div().min_w(0).truncate().text_size(11).text_color(kind === "due" ? t.ansi3 : t.dim).child(sub))))
+      .when(open, (el) => el.child(this.details(r, kind, t, now)));
+  }
+
+  heading(text, t, extra = null) {
+    return h_flex().px(8).pt(10).pb(3).gap(6).items_center().text_size(11).font_semibold().text_color(t.muted)
+      .child(text).when(Boolean(extra), (el) => el.child(div().font_normal().text_color(t.dim).child(extra)));
+  }
+
+  empty(t) {
+    return v_flex().flex_1().min_h(0).items_center().justify_center().gap(8).px(24).pb(30)
+      .child(svg(icon("bell")).size(26).text_color(t.muted))
+      .child(div().text_size(14).font_semibold().text_center().child("No reminders"))
+      .child(div().max_w(290).text_center().text_size(12).text_color(t.muted)
+        .child("Ask Claude to remind you of something (“remind me on Monday to check the bill”). It shows here, and a toast comes when it's due."));
+  }
+
+  panel(t, now) {
+    const list = this.list ?? [], g = groups(list, now);
+    const header = h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
+      .child(div().font_semibold().child("Reminders"))
+      .when(this.list !== null, (el) => el.child(div().px(5).py(1).rounded(4).border_1().border_color(t.border).text_size(10)
+        .text_color(g.due.length ? t.ansi3 : t.muted)
+        .child(g.due.length ? `${g.due.length} due` : g.today.length || g.later.length ? "Nothing due" : "All done")));
+    const root = v_flex().id("reminders").size_full().min_h(0).overflow_hidden().bg(t.chrome).text_color(t.foreground).text_size(13).child(header);
+    const pending = g.due.length + g.today.length + g.later.length;
+    if (this.list === null && !this.error) return root.child(v_flex().flex_1().items_center().justify_center().text_size(12).text_color(t.dim).child("Reading reminders…"));
+
+    const body = [];
+    if (!pending && !g.done.length) body.push(this.empty(t));
+    else {
+      const section = (title, rows, kind) => {
+        if (!rows.length) return;
+        body.push(this.heading(title, t));
+        for (const r of rows) body.push(this.row(r, kind, t, now));
+      };
+      section("Due", g.due, "due");
+      section("Later today", g.today, "today");
+      section("Upcoming", g.later, "later");
+      if (!pending) body.push(div().px(8).py(12).text_size(12).text_color(t.dim).child("Nothing left to do."));
+      if (g.done.length) {
+        body.push(h_flex().id("rem-done-toggle").mt(6).px(8).py(4).gap(4).items_center().rounded(6).cursor_pointer()
+          .text_size(11).font_semibold().text_color(t.muted).hover((s) => s.text_color(t.foreground))
+          .on_click((_e, cx) => { this.showDone = !this.showDone; cx.notify(); })
+          .child(svg(icon(this.showDone ? "chevron-down" : "chevron-right")).size(13))
+          .child(`Done (${g.done.length})`));
+        if (this.showDone) for (const r of g.done.slice(0, DONE_SHOWN)) body.push(this.row(r, "done", t, now));
+      }
+    }
+    const scrolls = pending || g.done.length;
+    return root
+      .when(Boolean(scrolls), (el) => el.child(div().flex_1().min_h(0).relative()
+        .child(v_flex().id("rem-list").absolute().inset_0().overflow_y_scroll().p(6).children(body))
+        .child(Scrollbar.vertical("rem-list").absolute().inset_0())))
+      .when(!scrolls, (el) => el.children(body))
+      .when(Boolean(this.error) || this.skipped > 0, (el) => el.child(div().flex_none().px(12).py(8).border_t(1).border_color(t.border)
+        .text_size(11.5).text_color(t.ansi1)
+        .child(this.error ?? `${this.skipped} reminder${this.skipped === 1 ? "" : "s"} in the file can't be shown (no id, title or valid due time).`)));
+  }
+}
