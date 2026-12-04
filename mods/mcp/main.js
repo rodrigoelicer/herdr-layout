@@ -8,7 +8,7 @@
 // to the list, up to MAX px, and its header folds it. A click on a server opens Claude Code's
 // /mcp menu in a tab of its own in that project (/mcp can't open on one server), never in a
 // chat the person has open, where it would land in their draft.
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, home, theme, window, layout, focused, spaces, run, notify, checking } from "herdr";
 
@@ -33,6 +33,48 @@ const STATES = {
   auth: { color: "dim", word: "sign in", used: false },
   off: { color: "dim", word: "off", used: false },
 };
+
+// A server's logo in icons/, matched on its name (without "claude.ai ") and host, first rule
+// wins. Without a tint the file is drawn in its own colours (Iconify's logos); with one it is a
+// single-colour mark (Simple Icons) drawn in that colour, or the text colour ("fg") for a brand
+// whose own is black or near it, which a dark theme would hide. Claude comes last: its
+// connectors are on anthropic.com, and other names may mention it. No match: the initial.
+const ICONS = [
+  [/gmail/, "gmail"],
+  [/google calendar|calendarmcp\./, "google-calendar"],
+  [/google drive|drivemcp\./, "google-drive"],
+  [/google docs|docsmcp\./, "google-docs", "#4285F4"],
+  [/google sheets|sheetsmcp\./, "google-sheets", "#34A853"],
+  [/google slides|slidesmcp\./, "google-slides", "#FBBC04"],
+  [/slack/, "slack"],
+  [/linear/, "linear", "#5E6AD2"],
+  [/notion/, "notion"],
+  [/figma/, "figma"],
+  [/asana/, "asana"],
+  [/atlassian|jira|confluence/, "atlassian"],
+  [/miro/, "miro"],
+  [/sentry/, "sentry", "fg"],
+  [/vercel/, "vercel", "fg"],
+  [/cloudflare/, "cloudflare"],
+  [/datadog/, "datadog"],
+  [/hubspot/, "hubspot", "#FF7A59"],
+  [/intercom/, "intercom", "fg"],
+  [/monday/, "monday"],
+  [/\bbox\b/, "box", "#0061D5"],
+  [/excalidraw/, "excalidraw", "#6965DB"],
+  [/semrush/, "semrush", "#FF642D"],
+  [/sketchup/, "sketchup", "#005F9E"],
+  [/higgsfield/, "higgsfield"],
+  [/microsoft|outlook|sharepoint/, "microsoft"],
+  [/\baws\b/, "aws", "#FF9900"],
+  [/anthropic\.com|claude/, "claude"],
+];
+
+function iconOf(label, where) {
+  const text = `${label} ${where}`.toLowerCase();
+  const hit = ICONS.find(([re]) => re.test(text));
+  return hit ? { file: `mods/mcp/icons/${hit[1]}.svg`, tint: hit[2] ?? null } : null;
+}
 
 function stateOf(mark, status) {
   if (mark === "✔" || mark === "✓") return "ok";
@@ -183,12 +225,25 @@ export default class McpConnectors extends View {
     return `${s.name}\n${s.where}\n${state}\nClick: open /mcp`;
   }
 
+  // The server's logo at 14 px, faded while it waits on a sign-in or is off.
+  logo(t, s) {
+    const icon = iconOf(s.label, s.where), used = STATES[s.state].used;
+    const el = !icon
+      ? div().size(14).flex_none().flex().items_center().justify_center().rounded(3).bg(t.border)
+        .text_size(9).font_semibold().text_color(t.muted).child((s.label.match(/[a-z0-9]/i)?.[0] ?? "?").toUpperCase())
+      : icon.tint
+        ? svg(icon.file).size(14).flex_none().text_color(icon.tint === "fg" ? t.foreground : icon.tint)
+        : image(icon.file).size(14).flex_none();
+    return used ? el : el.opacity(0.45);
+  }
+
   row(t, s, index) {
     const spec = STATES[s.state];
-    return h_flex().id(`mcp-row-${index}`).h(20).gap(8).items_center().tooltip(this.tip(s))
+    return h_flex().id(`mcp-row-${index}`).h(20).gap(6).items_center().tooltip(this.tip(s))
       .cursor_pointer().rounded(4).mx(-4).px(4).hover((el) => el.bg(t.hover))
       .on_click(() => this.openMcp())
       .child(div().size(6).flex_none().rounded(3).bg(t[spec.color]))
+      .child(this.logo(t, s))
       .child(div().flex_1().min_w(0).truncate().text_color(spec.used ? t.foreground : t.muted).child(s.label))
       .when(Boolean(spec.word), (el) => el.child(div().flex_none().text_size(11).text_color(s.state === "failed" ? t.ansi1 : t.dim).child(spec.word)));
   }
