@@ -39,6 +39,16 @@
           ]
         },
         {
+          "id": "sidebar-mcp",
+          "type": "block",
+          "content": {
+            "mod": "mcp"
+          },
+          "size": {
+            "px": 120
+          }
+        },
+        {
           "id": "sidebar-usage",
           "type": "block",
           "content": {
