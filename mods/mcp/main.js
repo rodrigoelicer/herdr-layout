@@ -5,10 +5,12 @@
 // each stdio server once: it runs for a project with no reading younger than EVERY, while the
 // window shows, and from the header's refresh button; readings are kept per project. Servers
 // that wait on a sign-in or are off fold into one line under the list. The block sizes itself
-// to the list, up to MAX px, and its header folds it.
+// to the list, up to MAX px, and its header folds it. A click on a server opens Claude Code's
+// /mcp menu in a tab of its own in that project (/mcp can't open on one server), never in a
+// chat the person has open, where it would land in their draft.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, home, theme, window, layout, focused, run, checking } from "herdr";
+import { exec, home, theme, window, layout, focused, spaces, run, notify, checking } from "herdr";
 
 const BLOCK = "sidebar-mcp";
 const EVERY = 30 * 60000, TICK = 2000, TIMEOUT = 120000;
@@ -163,14 +165,29 @@ export default class McpConnectors extends View {
     cx.notify();
   }
 
+  // One /mcp tab per project in the shown space: a second click replaces it, so its menu is
+  // open again rather than wherever the last one was left.
+  openMcp() {
+    const name = `MCP · ${tilde(this.root).split("/").pop()}`;
+    const old = spaces().find((s) => s.active)?.tabs.find((tab) => tab.named && tab.name === name);
+    try {
+      if (old) run("tab.close", { id: old.id });
+      run("tab.new", { name, folder: this.root, argv: ["claude", "/mcp"] });
+    } catch (e) {
+      notify({ title: "/mcp not opened", body: String(e?.message ?? e), level: "error" });
+    }
+  }
+
   tip(s) {
-    const state = { ok: "Connected", auth: "Needs sign-in: /mcp in Claude Code", off: "Turned off: /mcp in Claude Code" }[s.state] ?? s.status;
-    return `${s.name}\n${s.where}\n${state}`;
+    const state = { ok: "Connected", auth: "Needs sign-in", off: "Turned off" }[s.state] ?? s.status;
+    return `${s.name}\n${s.where}\n${state}\nClick: open /mcp`;
   }
 
   row(t, s, index) {
     const spec = STATES[s.state];
     return h_flex().id(`mcp-row-${index}`).h(20).gap(8).items_center().tooltip(this.tip(s))
+      .cursor_pointer().rounded(4).mx(-4).px(4).hover((el) => el.bg(t.hover))
+      .on_click(() => this.openMcp())
       .child(div().size(6).flex_none().rounded(3).bg(t[spec.color]))
       .child(div().flex_1().min_w(0).truncate().text_color(spec.used ? t.foreground : t.muted).child(s.label))
       .when(Boolean(spec.word), (el) => el.child(div().flex_none().text_size(11).text_color(s.state === "failed" ? t.ansi1 : t.dim).child(spec.word)));
