@@ -1,0 +1,5 @@
+{
+  "name": "compact-diffs",
+  "version": "0.1.0",
+  "description": "Terminal transcript: Edit and Write results draw as one line of added and removed lines instead of the diff; ctrl+o shows the diff."
+}
