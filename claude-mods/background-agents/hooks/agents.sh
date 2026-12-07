@@ -1,7 +1,8 @@
 #!/bin/sh
 # Keeps labels on the herdr-core terminal this Claude session runs in, which Herdr's sidebar
 # (mods/spaces-tree) reads:
-#   claude.model=<the model of the session's latest answer; before the first, of its first prompt>
+#   claude.model=<the model of the session's latest answer; before the first, of its first prompt;
+#                 after a switch (/model, /config, a fallback), the one it switched to>
 # and for each running sub-agent
 #   claude.agent.<agent id>=<start, epoch seconds>|<agent type>
 #   claude.agentdesc.<agent id>=<the Agent call's description>, once known
@@ -19,7 +20,8 @@ field() { v=$(printf '%s' "$input" | plutil -extract "$1" raw -o - - 2>/dev/null
 # answer's own field, not a tool argument or a request record that also says "model".
 ANSWER_MODEL='"message":{"model":"[^"<]*"'
 # The model a prompt is sent to: Claude writes it beside the prompt, as an attachment, the
-# moment it is sent. A prompt's own text has its quotes escaped, so it can't look like this.
+# moment it is sent (the first prompt, and one sent after a switch of model). A prompt's own
+# text has its quotes escaped, so it can't look like this.
 PROMPT_MODEL='"attachment":{"type":"model","identity":{"modelId":"[^"<]*"'
 model_of() { sed 's/.*:"\(.*\)"$/\1/'; }
 
@@ -36,8 +38,11 @@ if [ -n "$transcript" ] && [ ! -f "$transcript" ]; then
     [ -f "$f" ] && transcript=$f && break
   done
 fi
+# The latest answer's model, or the latest prompt's when that comes after it: Stop can run
+# before Claude has written the turn's answers, and the answer before them may be on the model
+# a switch left behind.
 label_model() {
-  model=$(tail -c 300000 "$transcript" 2>/dev/null | grep -o "$ANSWER_MODEL" | tail -1 | model_of)
+  model=$(tail -c 300000 "$transcript" 2>/dev/null | grep -o -e "$ANSWER_MODEL" -e "$PROMPT_MODEL" | tail -1 | model_of)
   [ -n "$model" ] && hc label "$HC_TERMINAL_ID" "claude.model=$model" >/dev/null 2>&1
 }
 
@@ -71,6 +76,11 @@ case "$(field hook_event_name)" in
     [ -n "$id" ] && hc label "$HC_TERMINAL_ID" "claude.agent.$id=" "claude.agentdesc.$id=" "claude.agentmodel.$id=" >/dev/null 2>&1 ;;
   Stop)
     [ -z "$id" ] && label_model ;;
+  PostModelSwitch)
+    # The switch shows at once, not when the next answer ends.
+    [ -z "$id" ] || exit 0
+    model=$(field to_model)
+    [ -n "$model" ] && hc label "$HC_TERMINAL_ID" "claude.model=$model" >/dev/null 2>&1 ;;
   UserPromptSubmit)
     # A new chat's first answer can take minutes to end, so its model shows from its first
     # prompt: read from the transcript, which Claude writes just after this hook, so it waits
