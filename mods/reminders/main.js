@@ -3,14 +3,15 @@
 // (claude-mods/reminders: "remind me on Monday to…"); this lists them in the right drawer (the
 // rail mod opens it): due, later today, upcoming, and done folded at the bottom. A click on one
 // shows its notes, links and Claude's message, with Open (a new tab in its folder running Claude
-// with that message), Done and Snooze. With props {view: "status"} it draws nothing: a zero-width
+// with that message), Done, Change time (a day and a time to type) and, from an hour before it's
+// due, Snooze. With props {view: "status"} it draws nothing: a zero-width
 // copy in the status bar that posts a toast with a sound when one falls due (or on start, for one
 // that fell due while Herdr was closed) and publishes "reminders.due" for the rail's button. Only
 // that copy does, so nothing fires twice.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar } from "gpui-base";
+import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
 import { theme, notify, shared, setShared, checking, props, exec, settings, layout, run, spaces, home, watchFolder } from "herdr";
-import { DIR, load, update, groups, dueLabel, dateLabel, iso, SNOOZES } from "./feed.js";
+import { DIR, load, update, groups, dueLabel, dateLabel, iso, SNOOZES, SNOOZE_FROM, dayField, timeField, nextHour, parseWhen } from "./feed.js";
 
 // Checks for one falling due and refreshes the countdowns; re-reads in case the folder watch
 // was reclaimed.
@@ -42,7 +43,9 @@ export default class Reminders extends View {
   init(_props, cx) {
     this.status = props()?.view === "status";
     this.list = null; this.error = null; this.skipped = 0;
-    this.open = null; this.snoozing = null; this.showDone = false;
+    this.open = null; this.snoozing = null; this.editing = null; this.showDone = false;
+    // The time editor's fields, made on its first use: an InputState can't be made while rendering.
+    this.dayInput = null; this.timeInput = null; this.typing = null;
     // Which reminders already had their toast, by id and due time: snoozing one gives it a new one.
     this.reminded = new Set((this.status && store("reminded")) || []);
     this.published = JSON.stringify(shared("reminders.due") ?? null);
@@ -113,9 +116,39 @@ export default class Reminders extends View {
   done(r, cx) { this.open = null; this.change(cx, "marked done", (list) => list.map((x) => (x.id === r.id ? { ...x, status: "done", done_at: iso(Date.now()) } : x))); }
   undo(r, cx) { this.change(cx, "reopened", (list) => list.map((x) => (x.id === r.id ? { ...x, status: "pending", done_at: undefined } : x))); }
   remove(r, cx) { this.open = null; this.change(cx, "removed", (list) => list.filter((x) => x.id !== r.id)); }
-  snooze(r, at, cx) {
-    this.open = null; this.snoozing = null;
-    this.change(cx, "snoozed", (list) => list.map((x) => (x.id === r.id ? { ...x, due: iso(at) } : x)));
+  move(r, at, what, cx) {
+    this.open = null; this.snoozing = null; this.editing = null;
+    this.change(cx, what, (list) => list.map((x) => (x.id === r.id ? { ...x, due: iso(at) } : x)));
+  }
+
+  // Opens the time editor on r with its due time in it, or the next whole hour once that has
+  // passed; a second press closes it.
+  edit(r, cx) {
+    this.snoozing = null;
+    if (this.editing === r.id) { this.editing = null; return; }
+    this.editing = r.id;
+    if (!this.dayInput) {
+      this.dayInput = InputState.new({ placeholder: "YYYY-MM-DD" });
+      this.timeInput = InputState.new({ placeholder: "HH:MM" });
+      for (const [name, input] of [["day", this.dayInput], ["time", this.timeInput]]) {
+        input.on("change", (_e, cx) => cx.notify());
+        input.on("submit", (_e, cx) => this.saveTime(cx));
+        input.on("focus", (_e, cx) => { this.typing = name; cx.notify(); });
+        input.on("blur", (_e, cx) => { if (this.typing === name) this.typing = null; cx.notify(); });
+      }
+    }
+    const now = Date.now(), at = r.at > now ? r.at : nextHour(now);
+    this.dayInput.set_value(dayField(at));
+    this.timeInput.set_value(timeField(at));
+    // The field is drawn on the next frame; focusing before that doesn't take.
+    cx.timer.after(50, () => { if (this.editing === r.id) this.timeInput.focus(); });
+  }
+
+  saveTime(cx) {
+    const r = this.list?.find((x) => x.id === this.editing);
+    const when = parseWhen(this.dayInput.value(), this.timeInput.value(), Date.now());
+    if (r && when.at) this.move(r, when.at, "moved", cx);
+    cx.notify();
   }
 
   // A new tab running Claude with the reminder's message: in the space already in its folder,
@@ -140,7 +173,7 @@ export default class Reminders extends View {
     const px = (id) => find(layout(), id)?.size?.px;
     const shown = px(BLOCK) !== 0 && px(DRAWER) !== 0;
     if (shown && !this.shown) {
-      this.snoozing = null;
+      this.snoozing = null; this.editing = null;
       this.open = this.list ? groups(this.list, Date.now()).due[0]?.id ?? null : null;
     }
     this.shown = shown;
@@ -149,13 +182,14 @@ export default class Reminders extends View {
   }
 
   button(id, label, action, t, opts = {}) {
-    const { glyph = null, solid = false, on = false } = opts;
-    return h_flex().id(id).h(26).px(9).gap(5).flex_none().items_center().rounded(6).text_size(12).cursor_pointer()
+    const { glyph = null, solid = false, on = false, disabled = false } = opts;
+    return h_flex().id(id).h(26).px(9).gap(5).flex_none().items_center().rounded(6).text_size(12)
+      .when(!disabled, (el) => el.cursor_pointer()).when(disabled, (el) => el.opacity(0.45))
       .when(solid, (el) => el.bg(t.solid).text_color(t.solid_foreground))
       .when(!solid, (el) => el.border_1().border_color(on ? t.input : t.border).bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground)))
+        .when(!disabled, (el) => el.hover((s) => s.bg(t.hover).text_color(t.foreground))))
       .on_mouse_down("left", stop)
-      .on_click((_e, cx) => { cx.stop_propagation(); action(cx); cx.notify(); })
+      .on_click((_e, cx) => { cx.stop_propagation(); if (disabled) return; action(cx); cx.notify(); })
       .when(Boolean(glyph), (el) => el.child(svg(icon(glyph)).size(13)))
       .child(label);
   }
@@ -182,15 +216,35 @@ export default class Reminders extends View {
         .child(this.button(`rem-undo-${r.id}`, "Not done", (cx) => this.undo(r, cx), t, { glyph: "undo" }))
         .child(this.button(`rem-remove-${r.id}`, "Remove", (cx) => this.remove(r, cx), t, { glyph: "trash" })));
     } else {
-      const snoozing = this.snoozing === r.id;
+      const soon = r.at - now <= SNOOZE_FROM, snoozing = soon && this.snoozing === r.id, editing = this.editing === r.id;
       parts.push(h_flex().gap(6).flex_wrap()
         .child(this.button(`rem-start-${r.id}`, "Open in Claude", () => this.start(r), t, { solid: true }))
         .child(this.button(`rem-done-${r.id}`, "Done", (cx) => this.done(r, cx), t, { glyph: "check" }))
-        .child(this.button(`rem-snooze-${r.id}`, "Snooze", () => { this.snoozing = snoozing ? null : r.id; }, t, { glyph: "alarm-clock", on: snoozing })));
+        .when(soon, (el) => el.child(this.button(`rem-snooze-${r.id}`, "Snooze", () => { this.editing = null; this.snoozing = snoozing ? null : r.id; }, t, { glyph: "alarm-clock", on: snoozing })))
+        .child(this.button(`rem-edit-${r.id}`, "Change time", (cx) => this.edit(r, cx), t, { glyph: "calendar-clock", on: editing })));
       if (snoozing) parts.push(h_flex().gap(6).flex_wrap().children(SNOOZES.map((s) =>
-        this.button(`rem-snooze-${r.id}-${s.id}`, s.label, (cx) => this.snooze(r, s.at(now), cx), t))));
+        this.button(`rem-snooze-${r.id}-${s.id}`, s.label, (cx) => this.move(r, s.at(now), "snoozed", cx), t))));
+      if (editing && this.dayInput) parts.push(this.timeEditor(r, t, now));
     }
     return v_flex().pl(18).gap(10).children(parts);
+  }
+
+  // Day and time fields, what they read as, and Save. Enter saves, Escape closes it.
+  timeEditor(r, t, now) {
+    const when = parseWhen(this.dayInput.value(), this.timeInput.value(), now);
+    const field = (name, input, w) => h_flex().id(`rem-${name}-${r.id}`).w(w).h(26).px(8).flex_none().items_center().rounded(6).border_1()
+      .border_color(this.typing === name ? t.accent : t.input).bg(t.background).cursor_text()
+      // A press on the frame starts typing too.
+      .on_mouse_down("left", (_e, cx) => { if (this.typing !== name) input.focus(); cx.stop_propagation(); })
+      .child(Input.new(input).flex_1().h_full().text_size(12).text_color(t.foreground));
+    return v_flex().id(`rem-editor-${r.id}`).gap(5)
+      .on_mouse_down("left", stop).on_click(stop)
+      .on_key_down((e, cx) => { if (e.key === "escape") { this.editing = null; cx.stop_propagation(); cx.notify(); } })
+      .child(h_flex().gap(6).items_center()
+        .child(field("day", this.dayInput, 106))
+        .child(field("time", this.timeInput, 62))
+        .child(this.button(`rem-save-${r.id}`, "Save", (cx) => this.saveTime(cx), t, { solid: true, disabled: !when.at })))
+      .child(div().text_size(11).text_color(when.at ? t.dim : t.ansi1).child(when.at ? when.label : when.error));
   }
 
   row(r, kind, t, now) {
@@ -201,7 +255,7 @@ export default class Reminders extends View {
       : div().size(8).rounded(4).bg(kind === "due" ? t.ansi3 : kind === "today" ? t.accent : t.dim);
     return v_flex().id(`rem-${r.id}`).flex_none().px(8).py(7).gap(9).rounded(7).cursor_pointer()
       .when(open, (el) => el.bg(t.selected)).hover((s) => s.bg(open ? t.selected : t.hover))
-      .on_click((_e, cx) => { this.open = open ? null : r.id; this.snoozing = null; cx.notify(); })
+      .on_click((_e, cx) => { this.open = open ? null : r.id; this.snoozing = null; this.editing = null; cx.notify(); })
       .child(h_flex().gap(10).items_start()
         .child(div().w(8).h(17).flex_none().flex().items_center().justify_center().child(mark))
         .child(v_flex().flex_1().min_w(0).gap(1)

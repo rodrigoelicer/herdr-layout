@@ -44,4 +44,4 @@ opens again.
 - `remind.sh done ID` closes one. `remind.sh remove ID` deletes it.
 - `remind.sh snooze ID 2026-12-08T09:00` moves one to a new time.
 
-The person can do the same from the panel (Done, Snooze, and Remove on a done one).
+The person can do the same from the panel (Done, Change time, Snooze from an hour before it's due, and Remove on a done one).

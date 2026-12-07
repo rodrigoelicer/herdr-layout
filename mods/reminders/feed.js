@@ -77,6 +77,13 @@ export function span(ms) {
   return hours < 24 ? `${hours} h` : `${Math.round(hours / 24)} d`;
 }
 
+// "Mon 7 Dec 09:00", with the year when it isn't this one.
+function fullLabel(ms, now) {
+  const d = new Date(ms);
+  const year = d.getFullYear() !== new Date(now).getFullYear() ? ` ${d.getFullYear()}` : "";
+  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}${year} ${clock(d)}`;
+}
+
 // "Today 15:00", "Tomorrow 09:00", "Mon 09:00" within the week, else "Mon 7 Dec 09:00".
 export function dateLabel(ms, now) {
   const d = new Date(ms), diff = dayDiff(ms, now);
@@ -84,8 +91,7 @@ export function dateLabel(ms, now) {
   if (diff === 1) return `Tomorrow ${clock(d)}`;
   if (diff === -1) return `Yesterday ${clock(d)}`;
   if (diff > 1 && diff < 7) return `${DAYS[d.getDay()]} ${clock(d)}`;
-  const year = d.getFullYear() !== new Date(now).getFullYear() ? ` ${d.getFullYear()}` : "";
-  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}${year} ${clock(d)}`;
+  return fullLabel(ms, now);
 }
 
 // When a pending reminder is due, from now.
@@ -94,12 +100,54 @@ export function dueLabel(at, now) {
   return dayDiff(at, now) === 0 ? `${dateLabel(at, now)} · in ${span(at - now)}` : dateLabel(at, now);
 }
 
+// Snooze is offered from an hour before a reminder is due; before that, Change time moves it.
+export const SNOOZE_FROM = 3_600_000;
 export const SNOOZES = [
   { id: "hour", label: "1 hour", at: (now) => now + 3_600_000 },
   { id: "tomorrow", label: "Tomorrow 10:00", at: (now) => dayAt(now, 1, 10) },
   // The coming Monday, a week ahead on a Monday.
   { id: "monday", label: "Monday 10:00", at: (now) => dayAt(now, (8 - new Date(now).getDay()) % 7 || 7, 10) },
 ];
+
+// ---- Change time ----
+
+// What the time editor starts with: "2026-12-08" and "09:30".
+export const dayField = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+export const timeField = (ms) => clock(new Date(ms));
+// The next whole hour after now.
+export const nextHour = (now) => { const d = new Date(now); d.setHours(d.getHours() + 1, 0, 0, 0); return d.getTime(); };
+
+// A day as 2026-12-08, or 8/12 and 8/12/2026 (day first). Without a year, the next 8 Dec from
+// today. [year, month 1-12, day] or null.
+function parseDay(text, now) {
+  const s = text.trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) return [+m[1], +m[2], +m[3]];
+  m = s.match(/^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2}|\d{4}))?$/);
+  if (!m) return null;
+  if (m[3]) return [m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1]];
+  const year = new Date(now).getFullYear();
+  return new Date(year, +m[2] - 1, +m[1]).getTime() < dayAt(now, 0) ? [year + 1, +m[2], +m[1]] : [year, +m[2], +m[1]];
+}
+
+// A time as 09:30, 9:30, 930, 9.30 or 9. [hours, minutes] or null.
+function parseTime(text) {
+  const m = text.trim().match(/^(\d{1,2})(?:[:.h]?(\d{2}))?$/);
+  if (!m || +m[1] > 23 || +(m[2] ?? 0) > 59) return null;
+  return [+m[1], +(m[2] ?? 0)];
+}
+
+// The editor's two fields as { at, label } ("Tue 8 Dec 09:30 · in 1 d"), or { error }.
+export function parseWhen(dayText, timeText, now) {
+  const day = parseDay(dayText, now), time = parseTime(timeText);
+  if (!day) return { error: "Write the day as 2026-12-08 or 8/12." };
+  if (!time) return { error: "Write the time as 09:30." };
+  const [y, mo, d] = day, at = new Date(y, mo - 1, d, time[0], time[1]);
+  if (at.getFullYear() !== y || at.getMonth() !== mo - 1 || at.getDate() !== d) return { error: "That day doesn't exist." };
+  const ms = at.getTime();
+  if (ms <= now) return { error: "That time has already passed." };
+  return { at: ms, label: `${fullLabel(ms, now)} · in ${span(ms - now)}` };
+}
 
 // Pending ones by when they're due, split into due, later today and later; done ones last
 // done first.
