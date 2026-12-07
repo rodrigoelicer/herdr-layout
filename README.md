@@ -37,11 +37,12 @@ tracks only what is listed there, so the app's own state and its built-in mods s
 - Stashes drawn in the graph, each above the commit it was made on, with Apply, Pop, Create branch and Drop.
 - A Branches dropdown to show only some branches, remembered per repository. While some are picked, the × beside it (or All branches in the dropdown) shows every branch again.
 - ↑ and ↓ move the selected commit.
-- Dates read `30 Nov 2026 22:27`: the Date column shows each commit's day and time in full, in the hashes' monospace so the rows line up, and the details add, for the last 30 days, how long ago (`30 Nov 2026 22:27 · 3h`).
+- Dates read `30 Nov 2026 22:27`: the Date column shows each commit's day and time in full, in the hashes' monospace so the rows line up, and the details read `Sat 05 Dec 2026 21:11:07 GMT-0300` and add, for the last 30 days, how long ago (`· 3h`).
+- A commit's details open inside the history, right under its row, as Git Graph for VS Code draws them: the commit, its parents, author, committer, date and whole message on the left, and the files it changed on the right, as a tree (a folder holding only one folder shares its row, `components / session`; a click on a folder closes it) or as a list of paths, each with its `( +3 | -1 )`. The icons on the right close the details or switch tree and list (remembered). A click on a parent opens that commit's details; a click on a file opens its diff in a strip along the bottom (drag its top edge for its height), and Esc closes the diff, then the details. The commit's lanes run on through the panel.
 - Checking out a remote branch (`origin/main`) whose local branch sits on an older commit brings the local branch up to it by fast-forward, then checks it out. Double-click or right-click the label: on the checked-out branch it reads "Fast-forward main to origin/main". A branch with commits of its own is never moved. The checked-out branch's own label also has Pull….
 - A click on a branch's label (local or remote) doesn't open the commit's details, so double-clicking it to check it out leaves them closed. A click anywhere else in the row opens them, as before, and the cursor says which: a pointer where a click opens the details, the arrow over a branch's label.
-- An open button on each changed file, which opens it in `files-edit`.
-- "Open Changes" opens the drawer on `git-changes`.
+- An open button on each changed file, which opens it in `files-edit` (Cmd/Ctrl-click: beside the terminals; Cmd/Ctrl-click on the file's name also opens it).
+- "Open Changes", in the uncommitted changes' details, opens the drawer on `git-changes`.
 - A Hide button in the toolbar when the layout names the node it sits in (`props.hides`), as the bottom section does; the keyboard goes back to the terminal.
 - Beside it, Move to a tab: hides the section and opens the graph in a tab of its own, next to the agents' tabs, on the repository it shows (`Git · repo`); closing that tab is how it goes away.
 

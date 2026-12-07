@@ -56,7 +56,7 @@ export class Find {
     const cur = list.findIndex((i) => commits[i].hash === this.at);
     const k = cur < 0 ? (step < 0 ? list.length - 1 : 0) : (cur + step + list.length) % list.length;
     this.at = commits[list[k]].hash;
-    this.graph.listScroll.scroll_to_item(list[k], "center");
+    this.graph.scrollToCommit(list[k], "center");
     cx.notify();
   }
 
