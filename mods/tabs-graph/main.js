@@ -25,8 +25,8 @@ function find(node, id) {
   return null;
 }
 
-// A tab whose pane is the git graph (moved there from its section at the bottom).
-const isGraphTab = (tab) => panes().some((p) => p.tab === tab.id && p.mod === "git-graph");
+// A tab that is the git graph alone (its Move to a tab), not one with the graph beside terminals.
+const isGraphTab = (tab) => { const own = panes().filter((p) => p.tab === tab.id); return own.length > 0 && own.every((p) => p.mod === "git-graph"); };
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();

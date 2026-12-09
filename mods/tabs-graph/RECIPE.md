@@ -76,7 +76,8 @@ the sidebar's width)` px, 10px otherwise.
   100ms so each shows; a 250ms pause or a change of direction starts a new swipe.
 - **Keeping the shown tab in view**: the strip scrolls to the shown tab when it changes, when
   the strip resizes, and when a tab before it changes width (a rename, a state dot).
-- **Git Graph tab**: whenever a tab whose pane is the `git-graph` mod becomes the shown one (a
+- **Git Graph tab**: whenever a tab whose only pane is the `git-graph` mod (not a tab with the
+  graph beside terminals) becomes the shown one (a
   click, Cmd-1…9, `tab.next`), the bar runs `git-graph.focus-tab`, and the graph takes the
   keyboard.
 - **+**: opens Herdr's new-tab menu as a popup.

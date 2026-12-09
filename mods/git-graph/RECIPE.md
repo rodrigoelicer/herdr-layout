@@ -6,9 +6,9 @@ labels on the commits, and the uncommitted changes as the newest row. A click op
 details right under its row, with its files as a tree; a click on a file shows its diff. A
 right-click on a commit or a label gives Git's usual actions (checkout, merge, rebase, push,
 stash and more), each asking first in a small dialog. In a folder that holds several
-repositories it lists them instead (Manygit). In this setup it lives in a section along the
-bottom of the window that the Git Graph chip opens and closes, and it can move into a tab of
-its own.
+repositories it lists them instead (Manygit). In this setup the Git Graph chip (Cmd-G) opens it
+in a pane to the right of the focused terminal and closes it again, and it can move into a tab
+of its own.
 
 It is [herdr-git-graph](https://github.com/rabeeh-ta/herdr-git-graph) by Rabeeh T A, MIT
 (`LICENSE` in this folder, keep it), with local changes (listed under Built from).
@@ -24,7 +24,8 @@ rounded like the panes' frame in the layout (10 here). Top to bottom:
    checked-out branch: 22px high, `accent` text on `accent` at alpha `26`, a branch icon (a
    commit icon and "detached at 1a2b3c4d" on a detached HEAD). On the right, 24px icon buttons
    in `muted` that turn `foreground` on a `hover` background: Fetch (only with a remote; reads
-   "Fetching…" while it runs), Refresh, Move to a tab, and Hide (a chevron pointing down).
+   "Fetching…" while it runs), Refresh, Move to a tab, and Hide (a chevron pointing down; only
+   in a layout section).
    "Update Graph" with a 6px `accent` dot shows first when a newer release is out, and a gear
    (Manygit's settings) only in Manygit or on "Not a git repository".
 2. **Toolbar**, 34px. A Branches button (branch icon, "All branches", "Current branch", a
@@ -94,14 +95,16 @@ and the repository's name as a chip that drops the same list down (at most 260px
 **Which repository.** It follows the focused pane: a terminal's live folder (on its machine,
 for a remote space). A mod pane in a tab with a terminal uses that terminal; a file tab from
 the Files editor uses the folder the file was opened from; any other mod pane keeps the
-folder last shown in that space. A copy opened in a tab (Move to a tab) stays on its folder.
+folder last shown in that space. A copy opened in a tab (Move to a tab) stays on its folder. The pane beside the terminals
+follows the focused terminal of its own tab.
 Switching back to a folder seen recently shows it at once (eight are kept) while it reads
 again. Other spaces' folders are read ahead in the background.
 
 **Staying current.** On this machine it watches the repository: a commit, checkout, fetch or
 any ref change reloads the history; an edit in the working tree updates the uncommitted row,
 at most every 1.5 s. Remote spaces are read again every 15 s. Its own git reads never wake the
-watch. While its section is closed or its tab isn't shown it reads nothing; within a second of
+watch. While its section is closed or its tab isn't shown (a tab copy or the pane beside the
+terminals) it reads nothing; within a second of
 showing again it catches up.
 
 **Clicks.**
@@ -158,10 +161,12 @@ Success closes it with a toast ("Checked out main", 3 s) and every graph copy re
 the branch or the stash list changed since the menu opened, nothing runs and it asks you to
 refresh.
 
-**Hide and Move to a tab.** Hide closes the bottom section and gives the keyboard back to the
-terminal. Move to a tab closes the section and opens the graph in a new tab named
-`Git · my-app` on the repository (or Manygit folder) it was showing; closing that tab is how it
-goes. Both buttons show only in the copy whose layout block names itself in `props.hides`.
+**Closing and Move to a tab.** Cmd-G (the chip) closes the pane beside the terminals and gives
+the keyboard back to the terminal it was split from; so does the pane header's ×. Move to a tab
+closes that pane and opens the graph in a new tab named `Git · my-app` on the repository (or
+Manygit folder) it was showing; closing that tab is how it goes. Move to a tab shows in the
+pane beside the terminals and in a copy whose layout block names itself in `props.hides`; Hide
+(close a layout section) only in the latter.
 
 **Manygit.** The folder is searched with `find` up to the scan depth (1 to 5, default 3; the
 gear). Hidden folders, `node_modules`, `vendor`, `venv`, `__pycache__`, `dist`, `build`,
@@ -177,18 +182,17 @@ Herdr agent; "Later" hides that release, "Stop checking" turns the check off for
 
 ## Built from
 
-**Layout.** One block in the work column, under the tab's panes:
+**Layout.** No block of its own: `graph-chip` opens it as a mod pane in the shown tab,
+`pane.split { direction: "right", pane: <focused pane>, mod: "git-graph", props: { beside: <that pane> } }`,
+so it gets the tab's pane frame (radius 10) and header.
 
-```
-work-split (column; divider 1px "#00000000", hover "accent": the drag edge)
-├─ work-body (row, padding 8: the shown tab's panes, pane radius 10)
-└─ graph-section (block) content { "mod": "git-graph", "props": { "hides": "graph-section" } }
-   size { "px": 340 }, min 140, max 900, "hidden": true, padding 8
-```
-
-**Props.** `hides`: the id of the layout node this copy sits in. It turns on the Hide and Move
-to a tab buttons and the `hide` command, and the copy reads "shown" from that node's
-`hidden`. `folder`: a fixed folder (the tab copy); without it the copy follows focus. `role`:
+**Props.** `beside`: the pane beside the terminals, holding the id of the pane it was split
+from (or `true`). It learns its tab on its first frame, reads only while that tab is shown,
+turns on Move to a tab, and answers `hide` (close its pane, focus that terminal) only in the
+shown tab. `hides`: the id of a layout node this copy sits in (a section; unused in this
+layout). It turns on the Hide and Move to a tab buttons and the `hide` command, and the copy
+reads "shown" from that node's `hidden`. `folder`: a fixed folder (the tab copy); without it
+the copy follows focus. `role`:
 only for the mod's own overlays (`menu`, `dialog`, `update`, `settings`, `branches`), each with
 its own props.
 
@@ -219,9 +223,10 @@ the graph, and Herdr then sends it `focus`.
 `VirtualListScrollHandle`, `Scrollbar`, `InputState`, `Input`, `TextView`.
 
 **Commands it hears** (`nextCommand`): `find` (open the find bar), `focus` (take the
-keyboard; a tab copy only while its tab is shown), `focus-tab` (from the tab bar when a graph
-tab is selected), `hide`. **Commands it runs:** `layout.hide`, `pane.focus`, `tab.new` (Move
-to a tab; New agent or terminal tab; the editor fallback), `git-changes.reveal`.
+keyboard; a tab copy or a pane beside the terminals only while its tab is shown), `focus-tab`
+(from the tab bar when a graph-only tab is selected; tab copies only), `hide`. **Commands it
+runs:** `layout.hide`, `pane.close` and `pane.focus` (closing the pane beside the terminals),
+`tab.new` (Move to a tab; New agent or terminal tab; the editor fallback), `git-changes.reveal`.
 
 **Programs.** `git` (every read and action, always as an argv list, never a shell line),
 `find` (Manygit), `env` (Fetch all), `test -f` (before opening a file). Network: one GET a day
@@ -234,15 +239,15 @@ list), `.stashes`, `.branches` (picks by `<machine>:<repo root>`), `.depth`, `.t
 `files-edit.slots` and `new-menu.agents`.
 
 **Works with.**
-- `graph-chip` (status bar chip, Cmd-G, palette): shows the section and sends `git-graph.focus`;
-  hides it by sending `git-graph.hide`, which runs this mod's own Hide.
+- `graph-chip` (status bar chip, Cmd-G, palette): splits the pane beside the terminals off and
+  sends `git-graph.focus`; closes it by sending `git-graph.hide`, which runs this mod's own Hide.
 - `files-edit` (the Files tree and editor): the open button sets `files-edit.ask`
   `{ file, root, on, beside, n }`; if no Files tree takes it within 1.5 s, the graph opens
   `tab.new { mod: "files-edit", props: { slot, file, root, on } }` itself.
 - `git-changes`: Open Changes and Show in Changes panel run `git-changes.reveal`, which opens
   the right drawer on Changes through the rail.
-- `tabs-graph` (the tab bar): sends `git-graph.focus-tab` when a graph tab is selected and
-  shows `icons/graph.svg` on that tab.
+- `tabs-graph` (the tab bar): sends `git-graph.focus-tab` when a tab that is the graph alone is
+  selected and shows `icons/graph.svg` on that tab.
 
 **Art.** 33 icons in `icons/`, 24×24 stroke SVGs in `currentColor` so `svg()` tints them:
 back, branch, check, cherry, chevron-down, cloud, commit, copy, fetch, file, folder,
@@ -267,8 +272,8 @@ command `git-graph.find` exists to bind if you want it from anywhere.
   a click on a branch label doesn't open details.
 - Force push with lease, and refused pushes in words; the dialog body scrolls.
 - The open button to `files-edit`; Open Changes through `git-changes.reveal`.
-- `hides`: Hide and Move to a tab; the `focus`, `focus-tab`, `hide` and `find` commands;
-  `focusable`.
+- `hides`: Hide and Move to a tab; `beside`: the pane beside the terminals; the `focus`,
+  `focus-tab`, `hide` and `find` commands; `focusable`.
 - Folder tracking for mod panes and file tabs; hidden copies read nothing; lane paths built
   once per row.
 - The update prompt points at the setup repo's `scripts/update-git-graph.sh`, which merges a
@@ -295,12 +300,12 @@ command `git-graph.find` exists to bind if you want it from anywhere.
   --git-common-dir` too.
 - Herdr allows 64 folders with pending watches. Manygit watches each listed repository's
   `.git`; past the limit the watch fails quietly and those rows update on the 15 s re-read.
-- `<mod>.<command>` reaches shown copies only. A section that was hidden starts its copy on its
-  first frames, which is why graph-chip waits 150 ms before sending `focus`, and why the graph
+- `<mod>.<command>` reaches shown copies only. A new pane (or a section that was hidden) starts
+  its copy on its first frames, which is why graph-chip waits 150 ms before sending `focus`, and why the graph
   focuses its handle 30 ms after being asked.
 - Colours get alpha by appending two hex digits (`t.accent + "26"`): this assumes the theme
   gives `#rrggbb`.
-- Without `props.hides` there is no Hide or Move to a tab. Without `files-edit`, the open
+- Without `props.hides` or `props.beside` there is no Move to a tab. Without `files-edit`, the open
   button's fallback `tab.new` names a mod that isn't there. Without `git-changes`, Open Changes
   does nothing.
 - The update window's prompt names `scripts/update-git-graph.sh` in the setup repo. Outside
@@ -316,7 +321,7 @@ command `git-graph.find` exists to bind if you want it from anywhere.
 ## Done when
 
 - `herdr-app check` passes on the folder.
-- With a terminal in a repository focused, opening the bottom section shows its history with
+- With a terminal in a repository focused, Cmd-G opens a pane to its right with its history, with
   coloured lanes, the checked-out branch's filled label first, and dates like
   `30 Nov 2026 22:27`.
 - Editing a file adds "Uncommitted changes (1)" on top with a dashed line to HEAD within about
@@ -333,5 +338,5 @@ command `git-graph.find` exists to bind if you want it from anywhere.
 - Double-clicking `origin/main` while `main` is behind it fast-forwards `main` and checks it out.
 - Focusing a terminal in `~/code`, which holds several repositories, lists them as Manygit;
   a click opens one, Esc comes back.
-- Hide closes the section and typing goes to the terminal; Move to a tab opens a
-  `Git · my-app` tab with the graph.
+- Cmd-G again closes the pane and typing goes to the terminal; Move to a tab opens a
+  `Git · my-app` tab with the graph and closes the pane.

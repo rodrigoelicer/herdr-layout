@@ -139,23 +139,6 @@
                   ],
                   "padding": 8,
                   "gap": 8
-                },
-                {
-                  "id": "graph-section",
-                  "type": "block",
-                  "content": {
-                    "mod": "git-graph",
-                    "props": {
-                      "hides": "graph-section"
-                    }
-                  },
-                  "size": {
-                    "px": 340
-                  },
-                  "min": 140,
-                  "max": 900,
-                  "hidden": true,
-                  "padding": 8
                 }
               ],
               "divider": {
