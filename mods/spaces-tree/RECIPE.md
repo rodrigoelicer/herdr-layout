@@ -84,7 +84,9 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
   Press a space and move onto another space of the same machine: the pressed row fades to 50%
   while the pointer is on another row, and a 2px `accent` line shows where it lands (under the target when moving down, above it
   when moving up); releasing moves it there (`space.move`). The header's plus makes a space
-  (`space.new`), a machine header's plus makes one on that machine.
+  (`space.new`), a machine header's plus makes one on that machine. A new space on this computer
+  starts at home (`folder: home()`), not in the focused terminal's folder as Herdr's would; on
+  another machine Herdr's default stays. Cmd-N makes one the same way, on the focused space's machine.
 - **Folding a space.** Its chevron (tooltip "Hide its agents" / "Show its agents") folds its
   agents away. Folded, it shows how many agents the space has and, unless they are all idle,
   the most urgent state among them and their sub-agents (blocked > done > working > idle), as
@@ -152,9 +154,9 @@ holds `brand` (shipped `workspace-chrome`, 46px, `window_drag: true`), the colum
 
 **Herdr**: `spaces`, `machines`, `panes`, `agents`, `terminals`, `focused`, `knownAgents`,
 `setAgentOrder` (on every render), `run`, `openOverlay`, `exec`, `hc`, `theme`, `shared`,
-`setShared`, `watchFolder`, `window`, `layout`; from `gpui-base`: `v_flex`, `h_flex`,
+`setShared`, `watchFolder`, `window`, `layout`, `home`, `nextCommand`, `checking`; from `gpui-base`: `v_flex`, `h_flex`,
 `ScrollHandle` (`scroll_to_item` keeps the shown space in view). Commands: `space.select`,
-`space.move {id, index}`, `space.new {machine?}`, `pane.focus {pane | terminal}`,
+`space.move {id, index}`, `space.new {machine, folder?}`, `pane.focus {pane | terminal}`,
 `terminal.peek {terminal}`, `app.settings {section: "machines"}`. Overlays: the shipped
 `menu` (popup, 200 wide, at most 260 tall, props `{tab: "space", target: {id}}`) and the
 shipped `machine-add` (dialog, 560 wide).
@@ -176,8 +178,9 @@ machine ls --json`, and for Connect `hc machine rm <name> --json` and `hc machin
 table (`program.icon`: `svg()` tinted when `tint`, else `image()`).
 
 **Keys** (`keys.json`, global): `cmd-]` `agent.next`, `cmd-[` `agent.prev`, `ctrl-1`…`ctrl-9`
-`space.select:<n>`, `cmd-alt-]` / `cmd-alt-[` `space.next` / `space.prev`, `cmd-n`
-`space.new`, `cmd-b` `layout.toggle:sidebar`. The mod itself binds nothing.
+`space.select:<n>`, `cmd-alt-]` / `cmd-alt-[` `space.next` / `space.prev`, `cmd-b` `layout.toggle:sidebar`;
+`cmd-n` is `spaces-tree.new` under `layout:main-graph` (a new space at home, through this mod),
+and `space.new` in `global` for other layouts. The mod itself binds nothing.
 
 **The Claude Code half: `claude-mods/background-agents`.** Sub-agents run inside the `claude`
 process, so Herdr can't see them; this Claude Code mod writes them as labels on the herdr-core

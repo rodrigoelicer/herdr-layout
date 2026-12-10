@@ -75,7 +75,8 @@
     "cmd-backspace": "send:\u0015"
   },
   "layout:main-graph": {
-    "cmd-g": "graph-chip.toggle"
+    "cmd-g": "graph-chip.toggle",
+    "cmd-n": "spaces-tree.new"
   },
   "mod:space-home": {
     "cmd-t": "space-home.shell",
