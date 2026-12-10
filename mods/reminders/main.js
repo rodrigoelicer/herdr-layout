@@ -10,7 +10,7 @@
 // that copy does, so nothing fires twice.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
-import { theme, notify, shared, setShared, checking, props, exec, settings, layout, run, spaces, home, watchFolder } from "herdr";
+import { theme, notify, shared, setShared, checking, props, exec, settings, layout, run, spaces, panes, home, watchFolder } from "herdr";
 import { DIR, load, update, groups, dueLabel, dateLabel, iso, SNOOZES, SNOOZE_FROM, dayField, timeField, nextHour, parseWhen } from "./feed.js";
 
 // Checks for one falling due and refreshes the countdowns; re-reads in case the folder watch
@@ -32,6 +32,36 @@ const key = (r) => `${r.id}@${r.due}`;
 function chime() {
   if (settings()?.sounds?.enabled === false) return;
   exec("/usr/bin/afplay", [`/System/Library/Sounds/${SOUND}.aiff`]).catch(() => {});
+}
+
+// Where a space is now, the place its name shows: its first terminal's live folder, else the
+// folder it was made in (empty: home). A space keeps the folder it was made in after its
+// terminals move elsewhere, so that alone doesn't say which project it is.
+function place(s, ps) {
+  const tabs = new Set(s.tabs.map((t) => t.id));
+  return trim(ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder) || home();
+}
+
+// Whether `path` is `folder` or inside the same git checkout (a reminder's folder is its
+// project's top folder; a terminal may be in a subfolder of it).
+async function within(path, folder) {
+  if (path === folder) return true;
+  if (!path?.startsWith(`${folder}/`)) return false;
+  const r = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: path }).catch(() => null);
+  return r?.code === 0 && trim(r.stdout.trim()) === folder;
+}
+
+// The space on this computer already in `folder`, the shown one first: one whose place is
+// there, else one with any terminal there. Null when there's none.
+async function spaceIn(folder) {
+  const ps = panes(), local = spaces().filter((s) => !s.machine);
+  const order = [...local.filter((s) => s.active), ...local.filter((s) => !s.active)];
+  for (const s of order) if (await within(place(s, ps), folder)) return s;
+  for (const s of order) {
+    const tabs = new Set(s.tabs.map((t) => t.id));
+    for (const p of ps) if (tabs.has(p.tab) && p.cwd && (await within(trim(p.cwd), folder))) return s;
+  }
+  return null;
 }
 
 function store(name, value) {
@@ -153,16 +183,18 @@ export default class Reminders extends View {
 
   // A new tab running Claude with the reminder's message: in the space already in its folder,
   // else a new space there; without a folder, in the shown space.
-  start(r) {
+  start(r, cx) {
     const folder = trim(r.folder) || null;
     const args = { argv: ["claude"], ...(r.prompt ? { task: r.prompt } : {}), ...(folder ? { folder } : {}) };
-    const space = folder ? spaces().find((s) => !s.machine && trim(s.folder) === folder) : spaces().find((s) => s.active);
-    try {
-      if (space || !folder) run("tab.new", { ...args, ...(space ? { space: space.id } : {}) });
-      else run("space.new", args);
-    } catch (e) {
-      notify({ title: "Claude not started", body: String(e?.message ?? e), level: "error" });
-    }
+    cx.spawn(async () => {
+      try {
+        const space = folder ? await spaceIn(folder) : spaces().find((s) => s.active);
+        if (space || !folder) run("tab.new", { ...args, ...(space ? { space: space.id } : {}) });
+        else run("space.new", args);
+      } catch (e) {
+        notify({ title: "Claude not started", body: String(e?.message ?? e), level: "error" });
+      }
+    });
   }
 
   // ---- View ----
@@ -218,7 +250,7 @@ export default class Reminders extends View {
     } else {
       const soon = r.at - now <= SNOOZE_FROM, snoozing = soon && this.snoozing === r.id, editing = this.editing === r.id;
       parts.push(h_flex().gap(6).flex_wrap()
-        .child(this.button(`rem-start-${r.id}`, "Open in Claude", () => this.start(r), t, { solid: true }))
+        .child(this.button(`rem-start-${r.id}`, "Open in Claude", (cx) => this.start(r, cx), t, { solid: true }))
         .child(this.button(`rem-done-${r.id}`, "Done", (cx) => this.done(r, cx), t, { glyph: "check" }))
         .when(soon, (el) => el.child(this.button(`rem-snooze-${r.id}`, "Snooze", () => { this.editing = null; this.snoozing = snoozing ? null : r.id; }, t, { glyph: "alarm-clock", on: snoozing })))
         .child(this.button(`rem-edit-${r.id}`, "Change time", (cx) => this.edit(r, cx), t, { glyph: "calendar-clock", on: editing })));

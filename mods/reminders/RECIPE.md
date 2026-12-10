@@ -65,8 +65,12 @@ A second copy sits in the status bar at 0 px and draws nothing.
   closed. Out of sight the panel draws nothing.
 - **A click on a row** opens or closes it (one at a time).
 - **Open in Claude** starts `claude` with the reminder's message as its first message, in a new
-  tab: in the space whose folder is the reminder's folder, else in a new space in that folder,
-  else (no folder) in the shown space. If it can't, an error toast "Claude not started".
+  tab in the reminder's folder. The tab goes in the space already in that folder, the shown space
+  first: one whose place is there (its first terminal's live folder, else the folder it was made
+  in, the place its name shows), else one with any terminal there. A terminal in a subfolder
+  counts when its git checkout's top folder is the reminder's folder. With no such space, a new
+  space in that folder; without a folder, the shown space. If it can't, an error toast "Claude
+  not started".
 - **Done** closes the reminder; **Not done** reopens it; **Remove** deletes it.
 - **Snooze** moves it to an hour from now, tomorrow at 10:00, or the coming Monday at 10:00 (a
   week ahead when today is Monday).
@@ -139,8 +143,9 @@ It writes 2-space JSON with a final newline.
 **Herdr calls:** `readTextFile`, `writeTextFile`, `watchFolder`, `home`, `exec` (`mkdir -p`,
 `open <url>` for links, `/usr/bin/afplay /System/Library/Sounds/Glass.aiff`), `notify` (with
 `action: { name: "rail.reminders" }`), `run("tab.new", { argv: ["claude"], task, folder, space
-})` or `run("space.new", { argv, task, folder })`, `spaces()` (a local space whose `folder`
-matches), `shared` / `setShared` (`reminders.due`: `{count, titles (first 3), next: {title, at}
+})` or `run("space.new", { argv, task, folder })`, `spaces()` and `panes()` (which local space
+is in the folder), `exec("git", ["rev-parse", "--show-toplevel"], { cwd })` for a terminal in a
+subfolder, `shared` / `setShared` (`reminders.due`: `{count, titles (first 3), next: {title, at}
 | null}`, written only when it changes), `layout`, `props`, `checking`,
 `settings()?.sounds?.enabled`, `theme`. From `gpui-base`: `v_flex`, `h_flex`, `Scrollbar`,
 `InputState`, `Input`.
@@ -198,7 +203,9 @@ in `keys.json`.
 - `remind.sh` relies on BSD `date -j -f` (macOS). On Linux it needs GNU `date -d` instead.
 - `readTextFile` reads up to 1 MiB, far more than this file needs.
 - Open in Claude always runs `claude` (`argv: ["claude"]`) and matches spaces on this computer
-  only, by the space's `folder` with trailing slashes trimmed.
+  only, with trailing slashes trimmed. Don't match on a space's `folder` alone: a space keeps the
+  folder it was made in after its terminals move elsewhere, so a space showing one project can
+  hold another's folder, and that match opened a second space for a project already open.
 - Herdr shows reminders only while it runs; nothing reaches macOS's own Notification Centre.
 - Limits: 20 done ones listed, 600 characters of the message shown, 3 titles in
   `reminders.due`, snooze from 60 minutes before.
@@ -214,7 +221,8 @@ in `keys.json`.
   moves to Due.
 - Asking Claude Code "remind me tomorrow at 10 to check the bill" adds one through the skill.
 - Open in Claude on it opens a tab in the space at `~/code/my-app` (or a new space there) running
-  Claude with the message.
+  Claude with the message. With a space showing `my-app` (its first terminal there) that was made
+  in another folder, the tab goes in that space, not a new one.
 - Snooze → "1 hour" moves it to Later today; Change time with `8/12` and `930` saves 09:30 on 8
   December.
 - Done moves it under Done (n); Not done brings it back; Remove deletes it from the file.
