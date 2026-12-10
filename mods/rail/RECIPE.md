@@ -4,8 +4,8 @@ A narrow column of buttons on the window's right edge: Files, Changes, Docker, C
 Reminders. Each opens a drawer beside it on that tool, and pressing the open one closes the
 drawer. The buttons carry small badges, so they read with the drawer closed: how many files
 changed, a dot for the project's containers, a green dot during a meeting and the minutes to the
-next one, how many reminders are due. Each space remembers whether its drawer was open and on
-which tool.
+next one, how many reminders are due. The drawer belongs to the window, not to a space: it stays
+open on the same tool, or closed, when switching spaces.
 
 ![Rail](preview.png)
 
@@ -49,10 +49,10 @@ time, never under 200 px, at most 900 px).
   the drawer closes. Click another: the drawer switches to it.
 - **Resize:** drag the drawer's left edge. The width is kept when the drawer closes and given back
   when it opens again.
-- **Spaces:** switching spaces shows that space's drawer as it was left there, open on the same
-  tool or closed. Switching to a space that never had the drawer open closes it. A space left on
-  Docker whose project no longer has a compose project comes back closed. Right after Herdr
-  starts, the shown space keeps the drawer as the layout had it if the rail has no record of it.
+- **Spaces:** switching spaces leaves the drawer as it is, open on the same tool or closed (each
+  tool then shows the new space's folder). The one exception is Docker: open on Docker, switching
+  to a space whose project has no compose project moves the drawer to Files. Right after Herdr
+  starts, the drawer is as the layout had it, Docker included.
 - **Badges** follow what the other mods publish, live; the Calendar countdown redraws every
   15 s while there is a meeting to show.
 - **Palette:** "Show Files", "Show Git Changes", "Show Docker", "Show Calendar", "Show
@@ -102,8 +102,8 @@ state `failing` | `starting` | `running` | `stopped`, from `docker`), `calendar.
 (`{current: [{title, start, end}], next}`, from `calendar`), `reminders.due` (`{count, titles}`,
 from `reminders`).
 
-**What it keeps:** `localStorage` `width` (the drawer's last px) and `drawers` (`{<space id>:
-<tool command> | null}`).
+**What it keeps:** `localStorage` `width` (the drawer's last px). Whether the drawer is open and
+on which tool is the layout's own sizes, nothing of the rail's.
 
 **`herdr` calls:** `layout`, `run`, `theme`, `nextCommand` (in a loop: a tool's command opens
 it, `toggle` toggles), `checking`, `shared`, `spaces`. A 15 s `cx.timer.every` that redraws only
@@ -127,8 +127,6 @@ while `calendar.alert` is set. No programs, no files, no network. No keys in `ke
 - Every tool in `TOOLS` needs its block in the layout. A block that isn't there has no size, and
   "not 0 px" then makes that tool count as picked, so the rail lights the wrong button and
   `rail.toggle` reopens the wrong tool.
-- Restoring a space's drawer takes a frame to land; for 1 s the rail ignores the old state
-  rather than record it as the space's choice.
 - `rail.docker` from the palette opens Docker even in a space whose button is hidden.
 - The drawer's width and which tool is open are layout sizes, which Herdr saves with the layout
   (it rewrites `layouts/main-graph.json` as they change), so the window reopens as it was left.
@@ -141,8 +139,9 @@ while `calendar.alert` is set. No programs, no files, no network. No keys in `ke
 - A click on Files opens the drawer at 368 px on the file tree with the button `selected`; a
   click on Changes switches to Git Changes; a second click on Changes closes the drawer.
 - Dragging the drawer to 500 px, closing it and opening it again gives 500 px back.
-- With the drawer open on Calendar in one space and closed in another, switching between them
-  restores each.
+- With the drawer open on Calendar, switching to another space keeps it open on Calendar; with it
+  closed, it stays closed. Open on Docker, switching to a space without a compose project shows
+  Files.
 - Editing a file in the space's repo puts the count on Changes with the drawer closed.
 - "Toggle the right drawer" and "Show Reminders" in the palette work.
 - A calendar or reminder toast's click opens the drawer on that tool.

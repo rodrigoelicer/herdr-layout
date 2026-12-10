@@ -9,8 +9,9 @@
 // The drawer is a column ("drawer" in the layout) with one block per tool: the picked one fills
 // it and the others are at 0 px, as is the whole drawer
 // while closed, never hidden, because Herdr starts a copy only once it shows and a hidden one
-// hears no commands: so Git Changes keeps reading its repo for the count. Each space remembers
-// whether its drawer was open and on which tool. Commands (also in the palette): `rail.files`,
+// hears no commands: so Git Changes keeps reading its repo for the count. The drawer belongs to
+// the window, not to a space: switching spaces leaves it open on the same tool, or closed.
+// Commands (also in the palette): `rail.files`,
 // `rail.changes`, `rail.docker`, `rail.calendar`, `rail.reminders` (open on that tool) and
 // `rail.toggle`.
 import { View, div, svg } from "gpui-kit";
@@ -62,9 +63,6 @@ const toggle = () => (isOpen() ? close() : open(picked()));
 
 export default class Rail extends View {
   init(_props, cx) {
-    // { [space id]: tool command, or null when closed }.
-    this.drawers = load("drawers", {});
-    if (!this.drawers || typeof this.drawers !== "object" || Array.isArray(this.drawers)) this.drawers = {};
     if (checking()) return;
     // Calendar's countdown.
     cx.timer.every(15_000, (cx) => { if (shared("calendar.alert")) cx.notify(); });
@@ -78,31 +76,14 @@ export default class Rail extends View {
     });
   }
 
-  // Switching spaces shows that space's drawer as it was left (closed if it never had one, or
-  // if it was on Docker and the space no longer has a project); opening or closing records it.
+  // Switching spaces leaves the drawer as it is. Only Docker depends on the space: open on Docker,
+  // switching to a space without a compose project moves it to Files. Not on the first frame after
+  // a start, when "project.spaces" may not be published yet.
   sync(space) {
-    if (!space) return;
-    const now = isOpen() ? picked().command : null;
-    if (space.id !== this.space) {
-      const first = this.space === undefined;
-      this.space = space.id; this.pending = null;
-      if (!(first && !(space.id in this.drawers))) {
-        const stored = offered(space).find((tool) => tool.command === this.drawers[space.id]) ?? null;
-        if ((stored?.command ?? null) !== now) {
-          this.pending = { want: stored?.command ?? null, until: Date.now() + 1000 };
-          if (stored) open(stored); else close();
-          return;
-        }
-      }
-    }
-    // Until the restore lands (or something else won), the old state isn't a choice.
-    if (this.pending) {
-      if (this.pending.want !== now && Date.now() < this.pending.until) return;
-      this.pending = null;
-    }
-    if (this.drawers[space.id] === now) return;
-    this.drawers[space.id] = now;
-    save("drawers", this.drawers);
+    if (!space || space.id === this.space) return;
+    const first = this.space === undefined;
+    this.space = space.id;
+    if (!first && isOpen() && picked().command === "docker" && !compose(space)) open(TOOLS[0]);
   }
 
   render() {
