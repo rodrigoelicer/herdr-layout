@@ -15,6 +15,11 @@ from Herdr's built-in `tabs` mod (Apache License 2.0, see `LICENSES/Apache-2.0.t
 A 42px bar in the theme's `chrome` color, with a 1px `border` line along its bottom. Left to
 right, vertically centered, 3px apart:
 
+- **Home**, when the space has a Home tab (a tab whose pane is the `space-home` mod): a 32×29
+  button (rounded 7) with a 15px house (`mods/space-home/house.svg`), `dim`, styled like the
+  shown tab (`raised`, 1px `border`, `foreground`) while Home is shown. A click selects it.
+  When the space has other tabs, a 1×16px `border` line (3px either side) follows it. Home is
+  never drawn in the strip.
 - **The tabs**, in a strip that scrolls sideways when they don't fit. Each tab is 29px tall,
   10px side padding, 7px gaps, rounded 7, 12.8px text:
   - the shown tab: `raised` background, 1px `border`, `foreground` text, and a close icon at

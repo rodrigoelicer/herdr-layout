@@ -22,7 +22,9 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
   14px at the bottom. For each space, top to bottom:
   - **The space's row**, 30px, rounded 8, 8px side padding, 9px gaps: an 18×18 avatar
     (rounded 5) filled with the space's color and holding its first letter in upper case, or
-    its whole leading emoji (10.5px bold, `#ffffff`); the name in `foreground`; then the git
+    its whole leading emoji (10.5px bold, `#ffffff`); the name in `foreground` (a space
+    asleep, with no terminal left and only its Home tab (`space-home`), and not shown: the
+    avatar at 45% opacity and the name in `muted`); then the git
     tail, pushed right, 11.5px in `dim`: `my-app ·` when the repo's name isn't the space's
     name, an 11px branch icon and the branch (`main` too; `(detached)` on a detached HEAD),
     then `↑2` in `ansi2` and `↓1` in `ansi1` when it is ahead of or behind its upstream. Name
@@ -110,8 +112,9 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
   (looking at a done agent doesn't reset it). They redraw every 30s and are kept across
   restarts, forgotten 30 days after the agent is gone. A Claude sub-agent's counts from its
   start.
-- **Git.** Each space's place is its first terminal's live folder (else the folder it was made
-  in), on its machine. It is looked at when it is new, when a command or an agent's turn in
+- **Git.** Each space's place is its first terminal's live folder (asleep: where its first
+  terminal last was, which `space-home` keeps in shared `space-home.spaces`; else the folder
+  it was made in), on its machine. It is looked at when it is new, when a command or an agent's turn in
   that space ends (and then every place in the same repo), when its machine comes back, when
   the repo's git folder changes on disk (this computer only), and every 60s while the window
   is in front for repos shown in an unfolded group. A folder that is inside a repo but is

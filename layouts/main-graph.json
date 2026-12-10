@@ -315,6 +315,19 @@
               }
             },
             {
+              "id": "status-space-home",
+              "type": "block",
+              "content": {
+                "mod": "space-home",
+                "props": {
+                  "view": "keeper"
+                }
+              },
+              "size": {
+                "px": 0
+              }
+            },
+            {
               "id": "status-docker",
               "type": "block",
               "content": {

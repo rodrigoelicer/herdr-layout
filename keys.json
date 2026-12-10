@@ -77,6 +77,10 @@
   "layout:main-graph": {
     "cmd-g": "graph-chip.toggle"
   },
+  "mod:space-home": {
+    "cmd-t": "space-home.shell",
+    "cmd-shift-t": "space-home.claude"
+  },
   "mod:files-edit": {
     "cmd-w": "files-edit.close",
     "cmd-shift-w": "files-edit.close-pane"

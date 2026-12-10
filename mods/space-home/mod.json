@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Home",
+  "palette": [
+    { "title": "Space home", "command": "space-home.show", "words": "home space chats resume recent claude" },
+    { "title": "Put this space to sleep", "command": "space-home.sleep", "words": "sleep close tabs free memory space idle" }
+  ]
+}

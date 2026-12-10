@@ -25,6 +25,9 @@ function find(node, id) {
   return null;
 }
 
+// A space's Home tab (mods/space-home): a house at the left of the strip, not a tab like the others.
+const isHomeTab = (tab, ps) => ps.some((p) => p.tab === tab.id && p.mod === "space-home");
+
 // A tab that is the git graph alone (its Move to a tab), not one with the graph beside terminals.
 const isGraphTab = (tab) => { const own = panes().filter((p) => p.tab === tab.id); return own.length > 0 && own.every((p) => p.mod === "git-graph"); };
 
@@ -140,7 +143,9 @@ export default class Tabs extends View {
   render() {
     const t = theme();
     const space = spaces().find(p => p.active);
-    const shown = space?.tabs ?? [];
+    const allPanes = panes();
+    const home = space?.tabs.find(tab => isHomeTab(tab, allPanes)) ?? null;
+    const shown = (space?.tabs ?? []).filter(tab => tab.id !== home?.id);
     const active = shown.findIndex(tab => tab.active);
     const selected = shown[active]?.id;
     if (selected !== this.selected || active !== this.selectedIndex) {
@@ -223,6 +228,14 @@ export default class Tabs extends View {
       .on_window_mouse_move((e, cx) => this.dragMove(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.dragEnd(cx))
       .on_scroll_wheel(e => this.wheel(e))
+      .when(Boolean(home), el => el
+        .child(div().id("tab-home").h(29).w(32).flex_none().flex().items_center().justify_center().rounded(7)
+          .border(1).border_color(home.active ? t.border : t.chrome).bg(home.active ? t.raised : t.chrome)
+          .text_color(home.active ? t.foreground : t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
+          .tooltip("Home: this space's recent chats and what runs in it")
+          .on_mouse_down("left", stop).on_click(() => run("tab.select", { id: home.id }))
+          .child(svg("mods/space-home/house.svg").size(15)))
+        .when(shown.length > 0, el => el.child(div().w(1).h(16).mx(3).flex_none().bg(t.border))))
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
         .children(shown.map(item)))
