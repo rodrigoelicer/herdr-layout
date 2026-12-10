@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register, SessionMessage } from 'claude-code'
 
 import type { StepText } from '../types'
 
@@ -23,6 +23,59 @@ const kindOf = (text: string, known: readonly StepText[]) => {
   return [...known].reverse().find(step => step.text.includes(probe))?.kind
 }
 
+/**
+ * The steps a transcript holds. A step's rows are the assistant rows between two
+ * user rows (a prompt or the tool results it waits for): it is `mid` once one of
+ * them calls a tool, and `final` when none does.
+ */
+const fromTranscript = (messages: readonly SessionMessage[]) => {
+  const found: StepText[] = []
+  let step: string[] = []
+  let calls = false
+  const close = () => {
+    found.push(...step.map(text => ({ kind: calls ? ('mid' as const) : ('final' as const), text })))
+    step = []
+    calls = false
+  }
+  for (const m of messages) {
+    if (m.role === 'user') {
+      close()
+      continue
+    }
+    const text = collapse(m.text)
+    if (text !== '') {
+      step.push(text)
+    }
+    calls ||= m.toolUses.length > 0
+  }
+  close()
+  return found
+}
+
+/**
+ * `$.state` lives as long as the process, so a resumed chat (`claude --resume`,
+ * `/resume`) starts with no steps: its older blocks are read from the transcript,
+ * once per session.
+ */
+let history: { session: string; steps: Promise<readonly StepText[]> } | undefined
+
+const earlier = async ($: EngineInterface): Promise<readonly StepText[]> => {
+  const session = await $.session.id().catch(() => undefined)
+  if (session === undefined) {
+    return []
+  }
+  if (history?.session !== session) {
+    const read = $.session.messages().then(fromTranscript, () => {
+      if (history?.steps === read) {
+        history = undefined
+      }
+      return []
+    })
+    history = { session, steps: read }
+  }
+  return history.steps
+}
+
 export const register: Register = on => {
   // A main-loop step that calls no tool ends the turn: its text is the answer.
   on('turn.step', async function* ($, e, next) {
@@ -36,12 +89,12 @@ export const register: Register = on => {
     return r
   })
 
-  // Blocks from before the mod loaded (or still streaming) match nothing and draw as usual.
+  // A block still streaming matches nothing yet and draws as usual until its step ends.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (e.surface !== 'terminal') {
       return next(e)
     }
-    const kind = kindOf(e.props.text, await read($, steps))
+    const kind = kindOf(e.props.text, await read($, steps)) ?? kindOf(e.props.text, await earlier($))
     if (kind === undefined) {
       return next(e)
     }
