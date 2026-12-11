@@ -100,13 +100,19 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
   popup at the pointer styled like Herdr's menu (`popover`, 5 px padding, 31 px rows, a 14 px
   `muted` icon, 12.8 px text, the hovered or keyboard row `selected`; Up, Down, Enter, Esc):
   - **Mark as read**, for an agent whose turn ended and nobody has looked at yet ("done"), and
-    **Mark as unread** for one already looked at ("idle"), so it shows "done" again; not while
-    its tab is on screen, where looking at it marks it read at once. Herdr keeps what was looked
+    **Mark as unread** for one already looked at ("idle"), so it shows "done" again; the chat on
+    screen too, which stays unread until it is entered again. Herdr keeps what was looked
     at on the terminal, for every Herdr client: the core counts finished turns (`turn` in `hc get
     <t> --json`), and Herdr labels the terminal `herdr.seen=<turn>` once its last one was seen; a
     smaller `herdr.seen` reads as done. So read writes `herdr.seen=<turn>` and unread
     `herdr.seen=<turn - 1>` (`hc label`, through `exec` with `on` for another machine). Neither
     shows for an agent with no finished turn (the core's state isn't "done").
+  - **Stop**, while it is working: presses its stop key (`hc interrupt <t> --timeout 3`, Esc for
+    Claude), started before the popup closes.
+  - **Rename**: `tab.rename {id: <its tab>}`; Herdr asks for the name, which the row then reads.
+  - **Copy resume command**, for a Claude chat with a `claude.session` label
+    (`claude-mods/resume-chats`): `cd '<claude.cwd>' && claude --resume <session>` to the
+    clipboard (`cx.write_to_clipboard`), with a success toast "Resume command copied" showing it.
   - **Close chat** ("Close <program name>" for an agent other than Claude), after a line: closes
     its tab (`tab.close {id, confirmed: true}`), or only its pane (`pane.close`) when other
     terminals share the tab. While it is working or blocked, Herdr's `confirm` dialog asks first
@@ -178,7 +184,7 @@ sidebar copy isn't while Cmd-B hides it. It draws nothing and starts none of the
   marks, model chips, the right-click that opens an agent's menu. It exports `status`,
   `SPACE_LINE` (16) and `WORKTREE_LINE` (36).
 - `menu.js`: `AgentMenu`, an agent's right-click menu: this mod opened as a popup
-  (`openOverlay {mod: "spaces-tree", kind: "popup", at: "pointer", width: 210, height: 81}`) with
+  (`openOverlay {mod: "spaces-tree", kind: "popup", at: "pointer", width: 230, height: 143}`) with
   props `{menu: {terminal, pane, tab, name}}`; such a copy draws only the menu and starts none of
   the list's work. It reads the agent with `hc get <t> --json` as it opens.
 
@@ -191,7 +197,7 @@ sidebar copy isn't while Cmd-B hides it. It draws nothing and starts none of the
 `menu` (popup, 200 wide, at most 260 tall, props `{tab: "space", target: {id}}`), the
 shipped `machine-add` (dialog, 560 wide), this mod's own agent menu (above) and the shipped
 `confirm` (dialog, props `{title, detail, command}`). The agent menu also runs `tab.close`,
-`pane.close`, and `hc get` / `hc label` on the agent's terminal.
+`pane.close`, `tab.rename`, and `hc get` / `hc label` / `hc interrupt` on the agent's terminal.
 
 **Programs**: `git` in each place, at most 6 places at a time, two runs each:
 `rev-parse --path-format=absolute --show-toplevel` and `--git-common-dir`; then
@@ -204,9 +210,10 @@ machine ls --json`, and for Connect `hc machine rm <name> --json` and `hc machin
 **State**: shared `space.colors` (`{space id: color name}`); `localStorage` `agents.folded`,
 `machines.folded`, `machines.reconnecting`, and `changed` (each agent's last state and when).
 
-**Art**: `circle-dot.svg` (Mark as unread; after Lucide, ISC). It draws the shipped
-`mods/workspace-chrome/` icons `plus.svg`, `branch.svg`, `spinner.svg`, `chevron-down.svg`,
-`chevron-right.svg`, `monitor.svg`, `server.svg`, `circle-check.svg` and `x.svg`, the shipped `icons/agent.svg`, and each program's icon from Herdr's program
+**Art**: `circle-dot.svg` (Mark as unread) and `copy.svg` (Copy resume command), after Lucide
+(ISC). It draws the shipped `mods/workspace-chrome/` icons `plus.svg`, `branch.svg`,
+`spinner.svg`, `chevron-down.svg`, `chevron-right.svg`, `monitor.svg`, `server.svg`,
+`circle-check.svg`, `square.svg` (Stop), `square-pen.svg` (Rename) and `x.svg`, the shipped `icons/agent.svg`, and each program's icon from Herdr's program
 table (`program.icon`: `svg()` tinted when `tint`, else `image()`).
 
 **Keys** (`keys.json`, global): `cmd-]` `agent.next`, `cmd-[` `agent.prev`, `ctrl-1`…`ctrl-9`

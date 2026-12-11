@@ -5,17 +5,23 @@
 //   it, then "idle". Herdr keeps what was looked at on the terminal itself, in every Herdr client:
 //   the core counts each finished turn (`turn`), and Herdr labels the terminal herdr.seen=<turn>
 //   once its last one was seen. A herdr.seen below `turn` reads as done again. Offered only for an
-//   agent whose last turn ended (the core's state "done"), and Mark as unread not while its tab is
-//   on screen, where looking at it would mark it read again at once.
+//   agent whose last turn ended (the core's state "done"). The chat on screen can be marked unread
+//   too: it stays so until it is entered again, which marks it read.
+// - Rename: its tab (`tab.rename`, Herdr asks for the name), which is what the row reads.
+// - Stop, while it works: presses its stop key (`hc interrupt`, Esc for Claude).
+// - Copy resume command, for a Claude chat (its claude.session label, from
+//   claude-mods/resume-chats): `cd '<folder>' && claude --resume <session>`.
 // - Close chat (Close <program> for another agent): its tab, or only its pane when other
 //   terminals share the tab. While it works or waits on you it asks first, in Herdr's confirm.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { props, closeOverlay, openOverlay, notify, theme, run, hc, exec, agents, panes, spaces, window } from "herdr";
+import { props, closeOverlay, openOverlay, notify, theme, run, hc, exec, agents, panes, terminals } from "herdr";
 
 const ROW = 31, SEPARATOR = 9;
-// The most it can hold (a popup is as tall as its items; this is only its limit).
-export const MENU = { width: 210, height: 10 + ROW * 2 + SEPARATOR };
+// The most it can hold (a popup is as tall as its items; this is only its limit): read/unread or
+// Stop (one works, the other has ended), Rename, Copy resume command, a line and Close.
+export const MENU = { width: 230, height: 10 + ROW * 4 + SEPARATOR };
+const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
 
 // hc on the agent's machine: an address on another one reads "vps/t7", which is "t7" there.
 function hcFor(address, args) {
@@ -41,10 +47,11 @@ export class AgentMenu {
     });
   }
 
-  // Its tab is the one shown in the shown space, with the window up.
-  onScreen(m) {
-    const shown = spaces().find((s) => s.active)?.tabs.find((t) => t.active);
-    return shown?.id === m.tab && window()?.visible !== false;
+  // The command that picks this chat up again: where it started, then its session.
+  resume(m) {
+    const l = terminals().find((k) => k.address === m.terminal)?.labels ?? {}, session = l["claude.session"];
+    if (!session) return null;
+    return `${l["claude.cwd"] ? `cd ${quote(l["claude.cwd"])} && ` : ""}claude --resume ${session}`;
   }
 
   items() {
@@ -52,8 +59,11 @@ export class AgentMenu {
     const list = [];
     if (c?.state === "done" && c.turn > 0) {
       if (c.seen < c.turn) list.push({ id: "read", label: "Mark as read", icon: "mods/workspace-chrome/circle-check.svg" });
-      else if (!this.onScreen(m)) list.push({ id: "unread", label: "Mark as unread", icon: "mods/spaces-tree/circle-dot.svg" });
+      else list.push({ id: "unread", label: "Mark as unread", icon: "mods/spaces-tree/circle-dot.svg" });
     }
+    if (a?.status === "working") list.push({ id: "stop", label: "Stop", icon: "mods/workspace-chrome/square.svg" });
+    if (m.tab) list.push({ id: "rename", label: "Rename", icon: "mods/workspace-chrome/square-pen.svg" });
+    if (this.resume(m)) list.push({ id: "resume", label: "Copy resume command", icon: "mods/spaces-tree/copy.svg" });
     const claude = a?.program?.key === "claude" || a?.app === "claude-code";
     list.push({ id: "close", label: claude ? "Close chat" : `Close ${a?.program?.name ?? "agent"}`, icon: "mods/workspace-chrome/x.svg", line: list.length > 0 });
     return list;
@@ -64,6 +74,16 @@ export class AgentMenu {
     const { overlay, menu: m } = props();
     if (!item || this.busy) return;
     if (item.id === "close") { closeOverlay(overlay); this.close(m); return; }
+    if (item.id === "rename") { closeOverlay(overlay); run("tab.rename", { id: m.tab }); return; }
+    if (item.id === "resume") {
+      const text = this.resume(m);
+      cx.write_to_clipboard(text);
+      closeOverlay(overlay);
+      notify({ title: "Resume command copied", body: text, level: "success", timeout: 3000 });
+      return;
+    }
+    // Started before the popup closes: an exec already running finishes after its task goes.
+    if (item.id === "stop") { hcFor(m.terminal, (id) => ["interrupt", id, "--timeout", "3"]).catch(() => {}); closeOverlay(overlay); return; }
     const c = this.core;
     this.busy = true;
     cx.spawn(async () => {
