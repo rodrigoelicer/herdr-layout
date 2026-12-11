@@ -21,7 +21,6 @@ Mods para [Herdr](https://herdr.dev) y Claude Code. Para agregar uno, pídele al
 | `mcp` | Los servidores MCP del proyecto y si cada uno conecta. |
 | `claude-usage` | Los límites de 5 horas y semanal de tu plan de Claude. |
 | `memory` | La presión de memoria en la barra de estado, y qué está usando memoria. |
-| `project` | Botones por espacio para copiar un JWT o lanzar una tarea a un agente. |
 | `resume-chats` | Recupera tus chats de Claude después de reiniciar el Mac. |
 
 ## Claude Code
