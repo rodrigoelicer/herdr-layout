@@ -14,7 +14,7 @@ Mods para [Herdr](https://herdr.dev) y Claude Code. Para agregar uno, pídele al
 | ⭐ `resume-chats` | Recupera tus chats de Claude después de reiniciar el Mac. Trae el mod de Claude Code que recuerda qué chat tenía cada pestaña. |
 | `tabs-graph` | Barra de pestañas con íconos de archivo y una cuenta regresiva a tu próxima reunión. |
 | `rail` | Íconos en el borde derecho que abren Archivos, Cambios, Docker, Calendario y Recordatorios en un panel. |
-| `files-edit` | Árbol de archivos con búsqueda y un editor. Arrastra un archivo a una terminal para pegar su ruta. |
+| `files-edit` | Árbol de archivos con búsqueda y un editor, con ⌘F para buscar en el archivo. Arrastra un archivo a una terminal para pegar su ruta. |
 | `git-changes` | Agrega al stage, saca del stage, descarta, haz commit y mira los diffs. |
 | `graph-chip` | Cmd-G abre Git Graph al lado de la terminal. |
 | `docker` | Contenedores con iniciar, detener, reiniciar y compose up, agrupados por proyecto. |

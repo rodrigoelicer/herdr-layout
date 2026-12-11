@@ -1,7 +1,7 @@
 // An editor pane: one file at a time, which the Files tree swaps. A local file is editable
 // (Cmd-S or Ctrl-S saves); a remote, very large or mixed-line-ending one stays read-only.
-import { div } from "gpui-kit";
-import { v_flex, h_flex, Editor, EditorState } from "gpui-base";
+import { div, svg } from "gpui-kit";
+import { v_flex, h_flex, Editor, EditorState, InputState, Input } from "gpui-base";
 import { props, panes, spaces, focused, run, openOverlay, readTextFile, writeTextFile, watchFolder, theme, settings, window } from "herdr";
 import { state, touch, LANG, PREVIEW, baseName, indentOf, lockedBy, paneOfSlot, recordFile, openRequest, hash, loadDrafts, markDrafts, saveDrafts } from "./common.js";
 
@@ -9,11 +9,23 @@ import { state, touch, LANG, PREVIEW, baseName, indentOf, lockedBy, paneOfSlot, 
 // characters of Python: above this a file opens as plain text so typing stays instant,
 // and the header's chip turns its colours on.
 const PLAIN_ABOVE = 30000;
+// Find counts at most this many matches ("10,000+ matches").
+const FIND_MAX = 10000;
+const thousands = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
 export class FileEditor {
   init(cx) {
     const given = props() ?? {};
     this.slot = given.slot;
+    // Find (Cmd-F): its field; `at` is the match shown (in the match list `atList`), `anchor`
+    // where typing searches from. `textGen` counts the editor's text changes, for the match list.
+    this.textGen = 0;
+    this.find = { open: false, typing: false, caseful: false, at: -1, atList: null, anchor: 0, list: null, preview: null };
+    this.findInput = InputState.new({ placeholder: "Find" });
+    this.findInput.on("change", (_e, cx) => { this.findFrom(this.find.anchor); cx.notify(); });
+    this.findInput.on("submit", (e, cx) => { this.findStep(e.shift ? -1 : 1); cx.notify(); });
+    this.findInput.on("focus", (_e, cx) => { this.find.typing = true; cx.notify(); });
+    this.findInput.on("blur", (_e, cx) => { this.find.typing = false; cx.notify(); });
     // localStorage is per props, so per pane: it remembers the file this pane switched to.
     let open = null;
     try { open = JSON.parse(localStorage.getItem("open") ?? "null"); } catch { open = null; }
@@ -29,6 +41,8 @@ export class FileEditor {
     this.watching = null;
     this.code?.release();
     this.code = null;
+    this.findInput?.release();
+    this.findInput = null;
     state.editors.delete(this.slot);
     touch();
     await saveDrafts();
@@ -100,6 +114,7 @@ export class FileEditor {
     this.conflict = d.base === undefined && this.base !== null && d.baseHash !== hash(this.base);
     if (d.base !== undefined) this.base = d.base;
     this.code.set_value(d.text);
+    this.textGen++;
     this.edited = false;
     this.dirty = this.toDisk(d.text) !== this.base;
     if (!this.dirty) this.dropDraft();
@@ -111,6 +126,7 @@ export class FileEditor {
     this.code?.release();
     const gen = this.gen = (this.gen ?? 0) + 1;
     Object.assign(this, { code: null, full, root, on, fileError: null, dirty: false, locked: null, lent: false, conflict: false, gone: false, note: null, edited: false });
+    Object.assign(this.find, { at: -1, atList: null, anchor: 0, preview: null });
     this.publish();
     try { localStorage.setItem("open", JSON.stringify({ file: full, root, on, n: this.n })); } catch { /* not remembered */ }
     this.watch(cx);
@@ -153,7 +169,9 @@ export class FileEditor {
     const t = theme(), locked = Boolean(this.locked || this.lent);
     const code = EditorState.new({ language: this.colored ? LANG[this.ext] ?? this.ext : "text", readonly: locked, ...this.indent, value,
       syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
-    if (!locked) code.on("change", (_e, cx) => {
+    code.on("change", (_e, cx) => {
+      this.textGen++;
+      if (locked) return;
       if (this.code === code) this.edited = true;
       const dirty = this.toDisk(code.value()) !== this.base;
       if (this.code === code && dirty !== this.dirty) { this.dirty = dirty; this.publish(); cx.notify(); }
@@ -227,6 +245,128 @@ export class FileEditor {
     if (lockedBy(disk, on) !== this.locked || disk.length > PREVIEW) return;
     this.base = disk; this.crlf = disk.includes("\r\n");
     code.set_value(disk);
+    this.textGen++;
+  }
+
+  // The query's places in the editor's text, as UTF-16 offsets (how the editor counts), at most
+  // FIND_MAX. Worked out again only when the query, Match case or the text changed.
+  matches() {
+    const f = this.find, code = this.code, query = this.findInput?.value() ?? "";
+    if (!code || !query) return { starts: [], len: 0, text: "", more: false };
+    const key = `${f.caseful ? 1 : 0}:${this.textGen}:${query}`;
+    if (f.list?.code === code && f.list.key === key) return f.list;
+    const text = code.value(), starts = [];
+    const re = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), f.caseful ? "g" : "gi");
+    let m;
+    while (starts.length < FIND_MAX && (m = re.exec(text))) starts.push(m.index);
+    f.list = { code, key, text, starts, len: query.length, more: starts.length === FIND_MAX && re.exec(text) !== null };
+    return f.list;
+  }
+
+  // Selects match `i`; the editor scrolls to it.
+  findShow(i) {
+    const list = this.matches(), f = this.find;
+    f.at = i; f.atList = list;
+    this.code.set_selected_range({ start: list.starts[i], end: list.starts[i] + list.len });
+  }
+
+  // The first match at or after `pos`, else the first one: what typing in the field shows.
+  findFrom(pos) {
+    const { starts } = this.matches();
+    if (!this.code || !starts.length) { this.find.at = -1; return; }
+    const i = starts.findIndex(s => s >= pos);
+    this.findShow(i < 0 ? 0 : i);
+  }
+
+  // Enter and Shift-Enter: the next or previous match, wrapping. After the text changed, from where
+  // the editor's cursor is.
+  findStep(by) {
+    const f = this.find, list = this.matches(), n = list.starts.length;
+    if (!this.code || !n) { f.at = -1; return; }
+    let i;
+    if (f.atList === list && f.at >= 0) i = (f.at + by + n) % n;
+    else {
+      const r = this.code.selected_range(), pos = Math.min(r.start, r.end);
+      const after = list.starts.findIndex(s => (by > 0 ? s > pos : s >= pos));
+      i = by > 0 ? (after < 0 ? 0 : after) : (after < 0 ? n - 1 : (after - 1 + n) % n);
+    }
+    this.findShow(i);
+    f.anchor = list.starts[i];
+  }
+
+  // Cmd-F: shows the find bar with the keyboard in its field. A selection on one line becomes the
+  // query; what the field already holds is selected, so typing replaces it.
+  openFind() {
+    if (!this.code || !this.findInput) return;
+    const f = this.find, r = this.code.selected_range(), start = Math.min(r.start, r.end), end = Math.max(r.start, r.end);
+    f.anchor = start;
+    const picked = end > start && end - start <= 200 ? this.code.value().slice(start, end) : "";
+    if (picked && !picked.includes("\n") && picked !== this.findInput.value()) this.findInput.set_value(picked);
+    f.open = true;
+    const query = this.findInput.value();
+    this.findInput.set_selected_range({ start: 0, end: query.length });
+    this.findInput.focus();
+    if (query) this.findFrom(start);
+  }
+
+  // Esc or the ×: the bar goes and the editor takes the keyboard, with the match selected.
+  closeFind() {
+    const f = this.find;
+    if (!f.open) return;
+    f.open = false; f.at = -1; f.atList = null; f.preview = null;
+    this.findInput?.blur();
+    this.code?.focus();
+  }
+
+  // The line of the match shown, cut around the match, for the bar: the editor draws its
+  // selection only while it has the keyboard, and while the field has it this says which one.
+  findPreview(list) {
+    const f = this.find;
+    if (f.atList !== list || f.at < 0) return null;
+    if (f.preview?.list === list && f.preview.at === f.at) return f.preview;
+    const { text, len } = list, cur = list.starts[f.at];
+    const from = text.lastIndexOf("\n", cur - 1) + 1, nl = text.indexOf("\n", cur), to = nl < 0 ? text.length : nl;
+    let line = 1;
+    for (let p = text.indexOf("\n"); p >= 0 && p < cur; p = text.indexOf("\n", p + 1)) line++;
+    const clean = (s) => s.replace(/\t/g, "  ").replace(/\r/g, "");
+    const cut = cur - 48 > from;
+    const before = cut ? "…" + text.slice(cur - 48, cur) : text.slice(from, cur).replace(/^\s+/, "");
+    f.preview = { list, at: f.at, line, before: clean(before), match: clean(text.slice(cur, Math.min(cur + len, to))),
+      after: clean(text.slice(cur + len, Math.min(to, cur + len + 240))) };
+    return f.preview;
+  }
+
+  findBar(t, font) {
+    const f = this.find, query = this.findInput.value(), list = this.matches(), n = list.starts.length;
+    const shown = f.atList === list && f.at >= 0, preview = shown ? this.findPreview(list) : null;
+    const total = `${thousands(n)}${list.more ? "+" : ""}`;
+    const count = !query ? "" : !n ? "No results" : shown ? `${thousands(f.at + 1)} of ${total}` : `${total} ${n === 1 ? "match" : "matches"}`;
+    const tool = (id, tip, child, action, on = false) => div().id(id).tooltip(tip).size(22).flex_none().flex().items_center().justify_center()
+      .rounded(4).cursor_pointer().text_size(11).text_color(on ? t.foreground : t.muted).when(on, el => el.bg(t.selected))
+      .hover(s => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { action(); if (this.find.open) this.findInput.focus(); cx.notify(); })
+      .child(child);
+    return v_flex().id("file-find").flex_none().border_b(1).border_color(t.border).bg(t.chrome)
+      .child(h_flex().h(34).px(12).gap(6).items_center()
+        .child(h_flex().id("file-find-field").flex_1().min_w(0).max_w(420).h(26).px(8).gap(6).items_center().rounded(6).border_1()
+          .border_color(f.typing ? t.accent : t.border).bg(t.background).cursor_text()
+          // A press on the frame or the icon starts typing too.
+          .on_mouse_down("left", (_e, cx) => { if (!f.typing) this.findInput.focus(); cx.stop_propagation(); })
+          .child(svg("mods/files-edit/search.svg").size(13).flex_none().text_color(t.dim))
+          .child(Input.new(this.findInput).flex_1().h_full().text_size(12).text_color(t.foreground)))
+        .child(tool("file-find-case", f.caseful ? "Match case (on)" : "Match case", "Aa", () => { f.caseful = !f.caseful; this.findFrom(f.anchor); }, f.caseful))
+        .child(div().flex_none().min_w(64).text_size(11).text_color(query && !n ? t.ansi1 : t.dim).child(count))
+        .child(tool("file-find-prev", "Previous match (Shift-Enter)", svg("mods/files-edit/chevron-up.svg").size(14).text_color(t.muted), () => this.findStep(-1)))
+        .child(tool("file-find-next", "Next match (Enter)", svg("mods/files-edit/chevron-down.svg").size(14).text_color(t.muted), () => this.findStep(1)))
+        .child(tool("file-find-close", "Close (Esc)", div().text_size(14).child("×"), () => this.closeFind())))
+      .when(Boolean(preview), el => el.child(h_flex().id("file-find-line").h(22).px(12).pb(4).gap(8).items_center().text_size(12)
+        .font_family(font.font_family).text_color(t.muted)
+        .child(div().flex_none().text_color(t.dim).child(String(preview.line)))
+        .child(h_flex().flex_1().min_w(0).overflow_hidden().items_center()
+          .child(div().flex_none().whitespace_nowrap().child(preview.before))
+          .child(div().flex_none().whitespace_nowrap().rounded(3).bg(t.accent + "4d").text_color(t.foreground).child(preview.match))
+          .child(div().flex_1().min_w(0).truncate().child(preview.after)))));
   }
 
   // A CRLF file is written back with CRLF, whatever the editor holds.
@@ -273,13 +413,14 @@ export class FileEditor {
     this.show(this.full, this.root, this.on, cx);
   }
 
-  // Cmd-W / Cmd-Shift-W while a files-edit copy has the keyboard (keys.json's mod:files-edit)
-  // reach every shown copy: the one whose pane is focused closes it, asking first when it
-  // has unsaved edits (they stay as a draft either way).
+  // Cmd-W / Cmd-Shift-W / Cmd-F while a files-edit copy has the keyboard (keys.json's
+  // mod:files-edit) reach every shown copy: the one whose pane is focused answers. Closing asks
+  // first when it has unsaved edits (they stay as a draft either way).
   command(name) {
-    if (name !== "close" && name !== "close-pane") return;
+    if (name !== "close" && name !== "close-pane" && name !== "find") return;
     const pane = paneOfSlot(this.slot), me = pane && panes().find(p => p.pane === pane);
     if (!me || focused()?.pane !== pane) return;
+    if (name === "find") { this.openFind(); return; }
     const command = name === "close" ? { name: "tab.close", args: { id: me.tab } } : { name: "pane.close", args: { pane } };
     if (!this.dirty) { run(command.name, command.args); return; }
     openOverlay({ mod: "confirm", kind: "dialog", width: 420, height: 190, props: {
@@ -320,7 +461,11 @@ export class FileEditor {
     const cut = rel.lastIndexOf("/"), dir = cut >= 0 ? rel.slice(0, cut + 1) : "", name = rel.slice(cut + 1);
     return v_flex().id("file-editor").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .on_key_down((e, cx) => {
-        if (e.key !== "s" || !(e.modifiers.platform || e.modifiers.control) || e.modifiers.alt || !editing) return;
+        const m = e.modifiers, cmd = (m.platform || m.control) && !m.alt;
+        // Cmd-F also comes as the files-edit.find command (keys.json); opening twice is harmless.
+        if (cmd && !m.shift && e.key === "f" && this.code) { this.openFind(); cx.stop_propagation(); cx.notify(); return; }
+        if (e.key === "escape" && this.find.open && !m.platform && !m.control && !m.alt && !m.shift) { this.closeFind(); cx.stop_propagation(); cx.notify(); return; }
+        if (e.key !== "s" || !cmd || !editing) return;
         this.save(cx); cx.stop_propagation();
       })
       .child(h_flex().h(34).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border)
@@ -350,6 +495,7 @@ export class FileEditor {
           : "This file is gone from disk (deleted or moved)."))
         .when(editing && !this.dirty, el => el.child(button("file-restore", "Restore", false, cx => this.save(cx))))))
       .when(Boolean(this.note), el => el.child(div().flex_none().px(12).py(6).text_size(12).text_color(t.ansi1).border_b(1).border_color(t.border).child(this.note)))
+      .when(Boolean(this.code && this.find.open), el => el.child(this.findBar(t, font)))
       .child(this.code
         ? Editor.new(this.code).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0)
         : div().p(12).text_color(t.dim).child(this.full ? this.fileError || "Loading file…" : "Pick a file in Files"));

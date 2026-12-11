@@ -93,6 +93,7 @@
   },
   "mod:files-edit": {
     "cmd-w": "files-edit.close",
-    "cmd-shift-w": "files-edit.close-pane"
+    "cmd-shift-w": "files-edit.close-pane",
+    "cmd-f": "files-edit.find"
   }
 }

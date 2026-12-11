@@ -4,7 +4,8 @@ A file tree in the right drawer that follows the focused terminal's folder, with
 for the files in it. Each file and folder has its Material Icon Theme icon (the ones VS Code
 and Cursor show) and a git letter when it has changes. A click opens a file in a tab of its
 own; Cmd-click opens it in a pane beside the terminals. A search field above the tree finds
-any file in the folder by name or path. Edits are saved with Cmd-S, and unsaved edits are
+any file in the folder by name or path. Cmd-F finds words in the open file. Edits are saved
+with Cmd-S, and unsaved edits are
 kept as drafts through closing the tab, quitting and reloads. Files dragged in from Finder are
 copied into the folder they land on, and a right-click offers Reveal in Finder. A file or
 folder dragged from the tree or the search onto a terminal has its path typed there, quoted and
@@ -67,6 +68,18 @@ the dot and the letter; the tooltip is the path. The result the keyboard is on h
   with unsaved edits, "… Save makes it again with your changes; Revert drops them." and the
   header's Save and Revert. It goes once the file is back or saved.
 - A red line (`ansi1`, 12 px) when a save fails: "Save failed: …".
+- **Find bar** (Cmd-F), right above the editor: fill `chrome`, 1 px bottom border in `border`.
+  A 34 px row, 12 px side padding, 6 px gap: the field (as the tree's search field: 26 px,
+  6 px corners, `accent` border while typing, fill `background`, the magnifier, 12 px input,
+  placeholder "Find"; it grows up to 420 px); a 22 px "Aa" toggle (tooltip "Match case", `selected`
+  fill while on); the count at 11 px `dim`, at least 64 px wide: "3 of 12", "12 matches" (when
+  none is picked yet), "10,000+" past the limit, or "No results" in `ansi1`; then 22 px buttons
+  with 14 px `chevron-up.svg` (tooltip "Previous match (Shift-Enter)") and `chevron-down.svg`
+  ("Next match (Enter)"), and "×" ("Close (Esc)"). Buttons: 4 px corners, `muted`, `hover` fill.
+  Under that row, while a match is picked, a 22 px line (4 px bottom padding) in the editor
+  font at 12 px, `muted`: the match's line number in `dim`, then its line, cut to 48 characters
+  before the match ("…" in front) with leading spaces dropped, the match on `accent` at alpha
+  `4d` in `foreground`, and the rest truncated.
 - **The editor**: Herdr's code editor, with line numbers, in the terminal font and size
   (`settings().font_family`, `font_size`). Syntax colours from the theme: keyword `ansi5`,
   string `ansi2`, comment `dim`, function `ansi4`, type `ansi3`, number `ansi1`, constant
@@ -132,6 +145,18 @@ edit here: only part of it is loaded"; the editor shows the first 400,000 charac
 "… (file truncated)"), and one with mixed line endings. A file over 30,000 characters opens
 without colours so typing stays fast; its chip turns them on or off (it keeps the text and
 selection, not the undo history).
+
+**Find.** Cmd-F or Ctrl-F, while an editor pane has the keyboard, shows the find bar with the
+keyboard in its field; read-only files too. A selection on one line (200 characters at most)
+becomes the query; what the field holds is selected, so typing replaces it, and Cmd-F again
+selects it again. Typing picks the first match at or after where the cursor was, wrapping, and
+the editor selects it and scrolls it into view. The search is plain text, ignoring case until
+"Aa" is on. Enter goes to the next match, Shift-Enter to the previous, wrapping; the buttons
+too. Herdr's editor draws its selection only while it has the keyboard, so while the field has
+it the bar's second line shows which match it is. Esc (in the field or in the editor) or the
+"×" closes the bar and gives the editor the keyboard, the match selected. After an edit,
+Enter and Shift-Enter go from the cursor. The bar stays open when the pane switches files. At
+most 10,000 matches are counted.
 
 **Following the disk.** An open file with no edits follows the disk at once (a watch on its
 folder), and is checked again every 30 seconds (10 without a watch) and when the window comes
@@ -206,7 +231,7 @@ Editor panes and the menu are made by the mod itself, never by the layout. `mod.
   `jsx`, `mjs` as `js`; `toml` as `yaml`; `jsonc` as `json`; `svelte`, `vue` as `html`; any
   other extension as itself).
 - `icons.js`: the Material icon lookup.
-- Art: `chevron-right.svg`, `chevron-down.svg`, `folder.svg` (Lucide, ISC), `file.svg`,
+- Art: `chevron-right.svg`, `chevron-down.svg`, `chevron-up.svg`, `folder.svg` (Lucide, ISC), `file.svg`,
   `search.svg`, drawn with `svg()` so they take the text colour. `folder.svg` is also the
   rail's Files button.
 
@@ -227,7 +252,8 @@ over 140), the `light` section is tried first. Icons draw with `image()` at 16 p
 `writeTextFile` (with the expected text, so a save never overwrites a change),
 `watchFolder`, `appHome`, `checking`, `openOverlay`, `closeOverlay`, `notify`, `run`.
 From `gpui-kit`: `View`, `div`, `svg`, `image`; from `gpui-base`: `v_flex`, `h_flex`,
-`InputState`, `Input`, `ScrollHandle`, `Editor`, `EditorState`.
+`InputState`, `Input`, `ScrollHandle`, `Editor`, `EditorState`. Find selects a match with
+`EditorState.set_selected_range`, which also scrolls the editor to it.
 
 **Commands it runs.** `tab.new {name, mod: "files-edit", props}`, `tab.select {id}`,
 `pane.split {direction: "right", pane, mod: "files-edit", props}`, `pane.focus {pane}` or
@@ -235,8 +261,8 @@ From `gpui-kit`: `View`, `div`, `svg`, `image`; from `gpui-base`: `v_flex`, `h_f
 Overlays: the shipped `confirm` mod as a dialog, with props `{ title, detail, command }`
 (it runs `command` on confirm), and itself as a popup (`kind: "popup", at: "pointer"`).
 
-**Commands it answers** (`nextCommand()`): `close`, `close-pane`, and `replace` (sent by the
-Replace dialog as `files-edit.replace`).
+**Commands it answers** (`nextCommand()`): `close`, `close-pane`, `find`, and `replace` (sent
+by the Replace dialog as `files-edit.replace`).
 
 **Shared state.**
 
@@ -268,11 +294,14 @@ Windows only, PowerShell's `Get-ChildItem` to list a folder.
 **Files outside its folder.** It reads and writes the files the person opens, and writes
 `.files-edit-drafts.json` in Herdr's home. It reaches no network.
 
-**Keys** (`keys.json`), so Cmd-W reaches the mod while one of its copies has the keyboard:
+**Keys** (`keys.json`), so Cmd-W and Cmd-F reach the mod while one of its copies has the keyboard:
 
 ```json
-"mod:files-edit": { "cmd-w": "files-edit.close", "cmd-shift-w": "files-edit.close-pane" }
+"mod:files-edit": { "cmd-w": "files-edit.close", "cmd-shift-w": "files-edit.close-pane", "cmd-f": "files-edit.find" }
 ```
+
+The editor also takes Cmd-F and Ctrl-F itself (`on_key_down`), so find works without that key
+too; opening the bar twice changes nothing.
 
 **Works with.** `rail` (opens the drawer on `drawer-files`; command `rail.files`),
 `git-changes` and `tabs-graph` (use the icon lookup and the slots), `git-graph` (sends
@@ -302,7 +331,13 @@ Windows only, PowerShell's `Get-ChildItem` to list a folder.
   uses `U` for untracked and `!` for conflicted. The tree also takes the nearest `.git` up the
   tree, even a stray one; only Git Changes checks that the folder belongs to it.
 - Limits: 500 entries per folder and 5,000 rows in all, 40 levels deep; git letters for the
-  first 5,000 changed files; 200 search results shown; 400,000 characters in the editor.
+  first 5,000 changed files; 200 search results shown; 400,000 characters in the editor;
+  10,000 find matches counted.
+- `EditorState` draws no selection without the keyboard, and has no way to mark more than one
+  range: find shows one match at a time, and says which in its own bar. An `InputState`'s
+  `set_value` sends no `change`, so the bar searches again itself after setting the query.
+- Find's offsets come from a regular expression over `value()` (the query escaped, `gi` or `g`),
+  not from `toLowerCase()`, which can change a text's length and shift every offset after it.
 - Reveal in Finder, and the drop script's `cp`, `rm` and `mv`, assume macOS. A folder on
   another machine is listed with `sh` there (PowerShell if it has no `sh`), and never watched:
   it is polled.
@@ -334,4 +369,8 @@ Windows only, PowerShell's `Get-ChildItem` to list a folder.
 - A file dropped from Finder on a folder row is copied there with a toast, and the folder
   opens. Dropping it again asks before replacing.
 - A right-click on a row and Reveal in Finder shows the file in Finder.
+- In an editor, Cmd-F shows the find bar; typing `needle` selects the first one after the
+  cursor and scrolls to it, the count reads "1 of N" and the bar's second line shows its line.
+  Enter and Shift-Enter go through the rest, wrapping; with "Aa" on, `NEEDLE` finds only that
+  case. Esc closes the bar with the match selected in the editor.
 - File tabs and the Git Changes list show the same icons as the tree.
