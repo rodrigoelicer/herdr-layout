@@ -132,13 +132,16 @@ export default class Spaces extends View {
     // Spaces whose agents are folded away.
     try { this.agentsFolded = new Set(JSON.parse(localStorage.getItem("agents.folded") ?? "[]")); } catch { this.agentsFolded = new Set(); }
     this.agents = new AgentTree();
+    // None of the timers do anything while the window can't be seen (minimized, covered, on
+    // another Space, the display asleep); each catches up on its first tick after.
+    const away = () => window()?.visible === false;
     // How long each agent has been in its state.
-    cx.timer.every(30000, (cx) => cx.notify());
-    cx.timer.every(2000, (cx) => { if (this.agents.labelsChanged()) cx.notify(); });
+    cx.timer.every(30000, (cx) => { if (!away()) cx.notify(); });
+    cx.timer.every(2000, (cx) => { if (!away() && this.agents.labelsChanged()) cx.notify(); });
     this.refreshMachines(cx);
-    cx.timer.every(15000, cx => this.refreshMachines(cx));
+    cx.timer.every(15000, cx => { if (!away()) this.refreshMachines(cx); });
     // Refresh only when the refs could have changed (see `due`).
-    cx.timer.every(250, (cx) => this.checkNew(cx));
+    cx.timer.every(250, (cx) => { if (!away()) this.checkNew(cx); });
   }
 
   checkNew(cx) {

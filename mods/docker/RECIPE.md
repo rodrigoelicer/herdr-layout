@@ -102,8 +102,9 @@ The status-bar copy draws nothing.
 
 - **Reading.** While the panel is on screen it runs `docker ps -a` every 3 s, `docker stats
   --no-stream` every 10 s (only when something runs), and the selected container's logs every
-  2 s. All of it runs five times slower while the window is in the background. Off screen
-  (the drawer closed, or another tool picked) the panel reads nothing.
+  2 s. All of it runs five times slower while the window is in the background, and stops
+  while the window can't be seen (`window().visible` false), catching up when it can. Off
+  screen (the drawer closed, or another tool picked) the panel reads nothing.
 - **Health for the rail.** The status-bar copy reads `docker ps -a` only while the panel is
   off screen: every 30 s, every 90 s with the window in the background, never while the
   window is hidden, and at once when it shows again. Both copies publish shared

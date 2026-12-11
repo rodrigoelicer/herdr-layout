@@ -3,7 +3,7 @@
 // a pane. Labels take double-clicks (checkout) and right-clicks (menus).
 import { div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { spaces, panes, focused, layout, exec, watchFolder, readTextFile, theme, settings, props, shared, setShared, openOverlay, home, notify, knownAgents, updates, nextCommand, run } from "herdr";
+import { spaces, panes, focused, layout, exec, watchFolder, readTextFile, theme, settings, props, shared, setShared, openOverlay, home, notify, knownAgents, updates, nextCommand, run, window } from "herdr";
 import { layoutLanes } from "./lanes.js";
 import { READ, STATUS, STASHES, UNCOMMITTED, LABEL, logArgs, liveFilter, parseLog, parseStatus, parseStashes, withUncommitted, withStashes, labelsOf, hitLabel,
   menuFor, menuHeight, fileArgs, joinFiles, diffArgs, diffRows } from "./git.js";
@@ -104,6 +104,9 @@ const fileView = () => (shared("git-graph.files") === "list" ? "list" : "tree");
 // Folders kept as they were last read, and commits' details (a commit never changes). Each
 // kept folder holds its whole table, so SEEN stays small.
 const SEEN = 8, DETAILS = 200;
+// A folder read ahead isn't read ahead again for this long, even after `seen` let it go: with
+// more folders open than SEEN, each pass would push out the last one's, and read them all again.
+const WARM_AGAIN = 10 * 60_000;
 const findNode = (node, id) => (node?.id === id ? node : (node?.children ?? []).reduce((found, child) => found ?? findNode(child, id), null));
 const keep = (map, key, value, max) => { map.delete(key); map.set(key, value); if (map.size > max) map.delete(map.keys().next().value); };
 
@@ -195,7 +198,7 @@ export class Graph {
     this.watchToken = 0; this.seenChange = shared("git-graph.changed");
     this.cols = withDefaults(); this.drag = null;
     this.detail = Number(shared("git-graph.details")) || 0; this.seenDetail = this.detail;
-    this.seen = new Map(); this.commitDetails = new Map();
+    this.seen = new Map(); this.commitDetails = new Map(); this.warmedAt = new Map();
     // The details' folders closed with a click, by path, and a count that changes with them.
     this.shut = new Set(); this.shutRev = 0;
     // Fetch all: its progress for one Manygit folder, and each repository's last failure.
@@ -233,8 +236,9 @@ export class Graph {
 
   // Every 15 s: remote spaces can't be watched, so poll them gently, and read new folders
   // ahead. The Manygit list re-reads too: edits in a working tree don't touch .git. A hidden
-  // copy (its section closed, its tab not shown) keeps running, so it reads nothing, and the
-  // watchers only mark it `away`: within a second of showing again it reads its folder.
+  // copy (its section closed, its tab not shown, the window minimized or covered) keeps
+  // running, so it reads nothing, and the watchers only mark it `away`: within a second of
+  // showing again it reads its folder.
   tick(cx) {
     const now = Date.now();
     if (now >= (this.nextTick ?? 0)) { this.nextTick = now + 15000; check(); }
@@ -246,6 +250,7 @@ export class Graph {
   }
 
   visible() {
+    if (window()?.visible === false) return false;
     if (this.hides) return findNode(layout(), this.hides)?.hidden !== true;
     return !(this.folder || this.beside) || this.ownTab === undefined || this.ownTab === focused()?.tab;
   }
@@ -274,23 +279,30 @@ export class Graph {
     }
   }
 
-  // Like manygit: read the folders open in other spaces ahead, one at a time, so switching to one shows it at once.
+  // Like manygit: read the folders open in other spaces ahead, one at a time, so switching to one
+  // shows it at once. The pane beside the terminals only ever shows its own tab's terminals, so it
+  // reads only theirs. At most SEEN - 1 a pass, each at most once per WARM_AGAIN.
   warm(cx) {
     if (this.folder || this.warming) return;
+    if (this.beside && !this.ownTab) return;
     const machineOf = new Map(spaces().flatMap((s) => s.tabs.map((tab) => [tab.id, s.machine ?? null])));
     const todo = new Map();
     for (const p of panes()) {
-      if (!p.cwd) continue;
+      if (!p.cwd || (this.beside && p.tab !== this.ownTab)) continue;
       const where = { cwd: p.cwd, on: machineOf.get(p.tab) ?? null };
       todo.set(JSON.stringify(where), where);
     }
+    const now = Date.now();
+    for (const [key, at] of this.warmedAt) if (now - at > WARM_AGAIN) this.warmedAt.delete(key);
     // Other machines answer slower, and may not answer at all: last.
-    const order = [...todo].filter(([key]) => key !== this.context && !this.seen.has(key)).sort(([, a], [, b]) => (a.on ? 1 : 0) - (b.on ? 1 : 0));
+    const order = [...todo].filter(([key]) => key !== this.context && !this.seen.has(key) && !this.warmedAt.has(key))
+      .sort(([, a], [, b]) => (a.on ? 1 : 0) - (b.on ? 1 : 0)).slice(0, SEEN - 1);
     if (!order.length) return;
     this.warming = true;
     cx.spawn(async () => {
       try {
         for (const [key, { cwd, on }] of order) {
+          this.warmedAt.set(key, Date.now());
           const scope = () => JSON.stringify([this.remotes, shared(BRANCHES) ?? null]), before = scope();
           const read = await readFolder(cwd, on, { remotes: this.remotes, limit: PAGE, status: false, picks: picksOn(on) }).catch(() => null);
           if (read && key !== this.context && !this.seen.has(key) && before === scope()) {

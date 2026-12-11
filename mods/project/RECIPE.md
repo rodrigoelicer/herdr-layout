@@ -27,8 +27,9 @@ panel which compose project belongs to each space.
 
 ## How it behaves
 
-- Reads `projects.json` from Herdr's home at start, every 10 s, and again before every click
-  or palette command, so an edit counts at once. Switching spaces swaps the chips at once.
+- Reads `projects.json` from Herdr's home at start, every 10 s (not while the window can't be
+  seen, `window().visible` false), and again before every click or palette command, so an edit
+  counts at once. It redraws only when the file changed. Switching spaces swaps the chips at once.
 - **Copy JWT** (the chip, or the palette's "Copy JWT", `project.jwt`): runs `jwt.command` as
   given, with no shell, in `jwt.dir`, for at most 30 s.
   - Its standard output, trimmed, is the token. It goes to the clipboard and a toast says "JWT

@@ -16,7 +16,7 @@
 // `rail.toggle`.
 import { View, div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { layout, run, theme, nextCommand, checking, shared, spaces } from "herdr";
+import { layout, run, theme, nextCommand, checking, shared, spaces, window } from "herdr";
 
 const DRAWER = "drawer", WIDTH = 368;
 const TOOLS = [
@@ -65,7 +65,7 @@ export default class Rail extends View {
   init(_props, cx) {
     if (checking()) return;
     // Calendar's countdown.
-    cx.timer.every(15_000, (cx) => { if (shared("calendar.alert")) cx.notify(); });
+    cx.timer.every(15_000, (cx) => { if (shared("calendar.alert") && window()?.visible !== false) cx.notify(); }); // not while the window can't be seen
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand(), tool = TOOLS.find((t) => t.command === command);

@@ -102,8 +102,10 @@ A second copy of the mod sits in the status bar at 0 px and draws nothing.
 - **Choosing calendars:** a click on a calendar hides or shows it, "Select all" shows all (or
   hides all when all show). The choice applies everywhere: the list, the reminders, the rail's
   dot and countdown.
-- **Sync now** asks the accounts to sync, then reads again. Otherwise the panel reads every
-  minute (every three while Herdr isn't the front app), checking every 15 s.
+- **Sync now** asks the accounts to sync, then reads again. Otherwise the week is read every
+  2 minutes while Herdr is the front app, every 5 while another app is, and every 10 while the
+  window can't be seen (`window().visible` false: minimized, covered, another Space, the display
+  asleep), checked every 15 s. Each read starts the helper app; reminders fire from the last read.
 - **Allow calendar access** brings up macOS's own prompt for "Herdr Calendar"; the panel waits
   up to 150 s for the answer. "Open Privacy settings" opens Privacy & Security > Calendars;
   "Open Internet Accounts" opens Internet Accounts.
@@ -144,6 +146,8 @@ A second copy of the mod sits in the status bar at 0 px and draws nothing.
   ("12 min", "1 h 5 min"), call-service names; `openUrl` (`open <url>`) and `copy`
   (`printf %s | pbcopy`).
 - `main.js`: the `View`. Both copies tick every 15 s; the status copy also reminds and publishes.
+  Only the panel redraws on that tick, and only while shown with the window visible: every
+  redraw redraws the whole window.
 - `helper/main.swift`, `helper/Info.plist`, `helper/build.sh`: the Herdr Calendar app (below).
 - Art: Lucide icons (ISC; `LICENSES/Lucide-ISC.txt`), 24 × 24, stroked in `currentColor`, used
   with `svg()`: `calendar`, `check`, `chevron-left`, `chevron-right`, `clock`, `copy`, `filter`,
@@ -211,6 +215,9 @@ means "helper not built".
   "Allow calendar access"; macOS asks once, for "Herdr Calendar", not for Herdr.
 - Never run the helper binary directly with `exec`: it would read as Herdr and be refused
   without a prompt. It must go through `open`.
+- A helper still running when `open -W` runs out of time (20 s; 150 s for access) is ended
+  with `pkill -f <app>/Contents/MacOS/`: `-n` starts a new one each read, so a stuck one (EventKit
+  after a wake) would pile up.
 - `open -W` can return before a fast helper is seen, so its exit code proves nothing. A run
   counts only if the file's `generated` is no older than 2 s before the launch. Requests of one
   kind share one file, so a reply is kept only if it matches (`from` for a day, `request` for a

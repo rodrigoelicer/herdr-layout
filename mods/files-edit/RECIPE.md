@@ -97,7 +97,9 @@ A folder is listed the first time it opens. Files get their git letter from `git
 folders get none. The tree reloads when anything in the folder changes (a folder watch, on
 this machine), and every 10 seconds while the window is active. It catches up when the window
 comes back. When `git status` is slow (500 ms or more), it waits 5 times as long, up to a
-minute, before the next one. It stops polling while the drawer is closed or on another tool.
+minute, before the next one. While the drawer is closed or on another tool it reads nothing:
+a change the watch sees is only noted, a focus change doesn't read the new folder, and both are
+read once the tree shows.
 
 **Opening a file.** A click opens it in a new tab named after it, or goes to the tab that
 already shows it (a tab whose only pane is an editor on that file). Cmd-click or Ctrl-click

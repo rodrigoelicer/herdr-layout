@@ -123,6 +123,10 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
   is in front for repos shown in an unfolded group. A folder that is inside a repo but is
   neither its top nor holds any of its files (committed or staged) has no git: a stray `.git`
   in the home folder doesn't claim every folder below it.
+- **While the window can't be seen** (`window().visible` false: minimized, covered, another
+  Space, the display asleep) its timers do nothing: no checks for new places (every 250 ms
+  otherwise), no `hc machine ls` (every 15 s), no label checks (every 2 s), no redraws for the
+  durations (every 30 s). Each catches up on its first tick after.
 - **Order.** A worktree space is listed under its repo's space, and the mod moves it there in
   Herdr too (`space.move`), so Ctrl-1…9 and `space.next` follow the list. A new space waits up
   to 1.5s for its git before it shows, so a worktree appears under its repo instead of jumping.

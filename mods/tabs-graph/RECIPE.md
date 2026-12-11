@@ -90,7 +90,8 @@ the sidebar's width)` px, 10px otherwise.
   (`rail.calendar`); while the drawer already shows it, the click closes the drawer
   (`rail.toggle`). Tooltip: "Show today's meetings" / "Close the calendar". Hover gives a part
   the `hover` background (`ansi3` stays when filled). It redraws every 15s while there is an
-  alert, for the countdown, and goes away by itself when the meetings are over.
+  alert and the window can be seen (`window()?.visible`), for the countdown, and goes away by
+  itself when the meetings are over.
 
 ## Built from
 

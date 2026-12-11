@@ -8,7 +8,7 @@ import { exec, readTextFile, home, appHome, shared, setShared, window } from "he
 export const DAYS = 7;
 // How long a read may take before it is taken to have died (Herdr quit mid-read leaves its
 // marker in shared state, which is kept on disk); authorize waits on a person.
-const FRESH = 60_000, BACKGROUND = 180_000, READING = 30_000, AUTHORIZING = 150_000;
+const FRESH = 120_000, BACKGROUND = 300_000, HIDDEN = 600_000, READING = 30_000, AUTHORIZING = 150_000;
 const app = () => `${appHome()}/mods/calendar/helper/build/HerdrCalendar.app`;
 const file = (name) => `${home()}/Library/Caches/herdr-calendar/${name}.json`;
 
@@ -19,9 +19,12 @@ export function reading() {
   return r && Date.now() - r.at < (r.mode === "authorize" ? AUTHORIZING : READING) ? r : null;
 }
 
-// A read is redone after a minute, or three while the window is in the background.
+// A read is redone after two minutes while Herdr is in front, five while another app is, and ten
+// while the window can't be seen (minimized, covered, on another Space, the display asleep). Each
+// read starts the helper app; reminders fire from the last read, and Sync now reads at once.
 export function stale(at = feed().at) {
-  return Date.now() - at >= (window()?.active === false ? BACKGROUND : FRESH);
+  const w = window();
+  return Date.now() - at >= (w?.visible === false ? HIDDEN : w?.active === false ? BACKGROUND : FRESH);
 }
 
 // Outlook renames a meeting its organizer canceled to "Canceled: …"; that prefix counts as
@@ -52,7 +55,13 @@ export class HelperMissing extends Error {}
 async function helper(mode, args, name, { visible = false, timeout = 20_000, matches = () => true } = {}) {
   const started = Date.now();
   const flags = visible ? ["-W", "-n"] : ["-W", "-g", "-j", "-n"];
-  const r = await exec("open", [...flags, app(), "--args", mode, "--out", file(name), ...args], { timeout });
+  let r;
+  try { r = await exec("open", [...flags, app(), "--args", mode, "--out", file(name), ...args], { timeout }); }
+  finally {
+    // Out of time, `open -W` stops waiting but the helper (stuck in EventKit after a wake, say)
+    // would stay, and each later read starts another (-n): it is ended here.
+    if (Date.now() - started >= timeout - 1000) await exec("pkill", ["-f", `${app()}/Contents/MacOS/`]).catch(() => {});
+  }
   if (/does not exist|unable to find application/i.test(r.stderr)) throw new HelperMissing();
   const data = await load(name);
   if (!data || data.generated < started - 2000) throw new Error(r.stderr.trim() || "The calendar helper did not answer.");

@@ -100,13 +100,16 @@ where its first terminal last was (shared `space-home.spaces[<id>].place`), not 
 was made in. A copy opened in a tab (Move to a tab) stays on its folder. The pane beside the terminals
 follows the focused terminal of its own tab.
 Switching back to a folder seen recently shows it at once (eight are kept) while it reads
-again. Other spaces' folders are read ahead in the background.
+again. Other spaces' folders are read ahead in the background, at most seven a pass and each
+at most once in 10 minutes (with more folders open than are kept, each pass would otherwise push
+out the last one's and read them all again); the pane beside the terminals reads ahead only its
+own tab's terminals' folders, the only ones it can show.
 
 **Staying current.** On this machine it watches the repository: a commit, checkout, fetch or
 any ref change reloads the history; an edit in the working tree updates the uncommitted row,
 at most every 1.5 s. Remote spaces are read again every 15 s. Its own git reads never wake the
 watch. While its section is closed or its tab isn't shown (a tab copy or the pane beside the
-terminals) it reads nothing; within a second of
+terminals), or the window can't be seen (`window().visible` false), it reads nothing; within a second of
 showing again it catches up.
 
 **Clicks.**

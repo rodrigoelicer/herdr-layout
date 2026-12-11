@@ -15,7 +15,7 @@
 // and its block is resized to fit the chips (0 px without any).
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { exec, readTextFile, appHome, home, theme, notify, nextCommand, checking, run, spaces, layout, shared, setShared } from "herdr";
+import { exec, readTextFile, appHome, home, theme, notify, nextCommand, checking, run, spaces, layout, shared, setShared, window } from "herdr";
 
 const FILE = "projects.json", SPACES = "project.spaces", COPIED_MS = 2000, READ_EVERY = 10_000;
 // Its block in the status bar (layouts/main-graph.json).
@@ -42,7 +42,7 @@ export default class Project extends View {
     this.projects = {}; this.error = null; this.jwtState = "idle"; // idle | busy | copied
     if (checking()) return;
     this.load(cx);
-    cx.timer.every(READ_EVERY, (cx) => this.load(cx));
+    cx.timer.every(READ_EVERY, (cx) => { if (window()?.visible !== false) this.load(cx); });
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
@@ -52,12 +52,16 @@ export default class Project extends View {
     });
   }
 
-  load(cx) { cx.spawn(async (cx) => { await this.read(); cx.notify(); }); }
+  // Redraws only when the file changed: every redraw redraws the whole window.
+  load(cx) { cx.spawn(async (cx) => { if (await this.read()) cx.notify(); }); }
 
-  // A broken file keeps the projects last read, and says once what is wrong.
+  // A broken file keeps the projects last read, and says once what is wrong. True when the file
+  // changed since the last read.
   async read() {
     let text = null;
     try { text = await readTextFile(`${appHome()}/${FILE}`); } catch { text = null; }
+    if (text === this.text) return false;
+    this.text = text;
     let error = null;
     try {
       const raw = text ? JSON.parse(text) : {};
@@ -68,6 +72,7 @@ export default class Project extends View {
     this.error = error;
     const published = Object.fromEntries(Object.entries(this.projects).map(([space, p]) => [space, { compose: p.compose }]));
     if (JSON.stringify(shared(SPACES) ?? null) !== JSON.stringify(published)) setShared(SPACES, published);
+    return true;
   }
 
   // The file is read again first, so an edit counts at once.

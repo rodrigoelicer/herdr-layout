@@ -194,9 +194,10 @@ export default class Docker extends View {
     this.readContainers(cx);
   }
 
-  // While the window is in the background the panel still updates, five times slower.
+  // While the window is in the background the panel still updates, five times slower; while it
+  // can't be seen (minimized, covered, the display asleep) not at all, and catches up when it can.
   tick(cx) {
-    if (!shown(layout())) return;
+    if (!shown(layout()) || window()?.visible === false) return;
     const now = Date.now(), slow = window()?.active === false ? 5 : 1;
     // The seconds an action or a build has taken count up on screen.
     if (this.busy.size || this.opening.size || panes().some((p) => p.title?.startsWith("docker update: running"))) cx.notify();

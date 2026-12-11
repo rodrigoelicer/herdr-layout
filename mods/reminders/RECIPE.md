@@ -120,7 +120,9 @@ says in a line or two when it comes up and what Open will do.
   a `due` that `Date.parse` reads; counts the rest), `update(change)` (below), the time labels,
   the snoozes, the Change time parser, and `groups()` (due, later today, upcoming, done).
 - `main.js`: the `View`. At start it runs `mkdir -p ~/.local/share/herdr-reminders`, reads the
-  file, then loops on `watchFolder` of that folder, and also re-reads every 30 s.
+  file, then loops on `watchFolder` of that folder, and also re-reads every 30 s. It redraws when
+  what it read changed, and on that 30 s clock only for the panel while it shows and the window
+  can be seen (`window()?.visible`): every redraw redraws the whole window.
 - Art: Lucide icons (ISC; `LICENSES/Lucide-ISC.txt`), 24 × 24, stroked in `currentColor`, used
   with `svg()`: `alarm-clock`, `bell`, `calendar-clock`, `check`, `chevron-down`,
   `chevron-right`, `external-link`, `trash`, `undo`. The rail borrows `bell.svg`.

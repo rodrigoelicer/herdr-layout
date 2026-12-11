@@ -54,7 +54,7 @@ time, never under 200 px, at most 900 px).
   to a space whose project has no compose project moves the drawer to Files. Right after Herdr
   starts, the drawer is as the layout had it, Docker included.
 - **Badges** follow what the other mods publish, live; the Calendar countdown redraws every
-  15 s while there is a meeting to show.
+  15 s while there is a meeting to show and the window can be seen.
 - **Palette:** "Show Files", "Show Git Changes", "Show Docker", "Show Calendar", "Show
   Reminders" (each opens the drawer on that tool; they never close it) and "Toggle the right
   drawer" (closes it, or opens it on the tool it last showed, Files at first).
@@ -106,8 +106,8 @@ from `reminders`).
 on which tool is the layout's own sizes, nothing of the rail's.
 
 **`herdr` calls:** `layout`, `run`, `theme`, `nextCommand` (in a loop: a tool's command opens
-it, `toggle` toggles), `checking`, `shared`, `spaces`. A 15 s `cx.timer.every` that redraws only
-while `calendar.alert` is set. No programs, no files, no network. No keys in `keys.json`.
+it, `toggle` toggles), `checking`, `shared`, `spaces`, `window`. A 15 s `cx.timer.every` that redraws only
+while `calendar.alert` is set and `window()?.visible` isn't false. No programs, no files, no network. No keys in `keys.json`.
 
 ## Watch out
 

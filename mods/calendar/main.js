@@ -8,7 +8,7 @@
 // removing its block from the layout stops all three.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, TextView } from "gpui-base";
-import { theme, notify, nextCommand, shared, setShared, checking, props, exec, settings, layout } from "herdr";
+import { theme, notify, nextCommand, shared, setShared, checking, props, exec, settings, layout, window } from "herdr";
 import {
   feed, reading, stale, loadFeed, read, readDay, readEvent, HelperMissing, openUrl, copy, PRIVACY, ACCOUNTS,
   hidden, visible, today, onDay, nowAndNext, alertOf, span, colorOf, service, ALERT,
@@ -75,11 +75,13 @@ export default class Calendar extends View {
     cx.timer.every(15_000, (cx) => this.tick(cx));
   }
 
+  // Every redraw redraws the whole window: only the panel, while it can be seen, redraws on the
+  // clock (its "in 5 min" and the line at now). The status copy draws nothing.
   tick(cx) {
     if (feed().at !== this.seen) this.reload(cx);
     if (stale() && !reading()) this.read(cx);
     if (this.status) this.watch(Date.now());
-    cx.notify();
+    else if (this.shown && window()?.visible !== false) cx.notify();
   }
 
   read(cx, mode = "events", opts = {}) { cx.spawn(async () => { await read(mode, opts); }); }

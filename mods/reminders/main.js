@@ -10,7 +10,7 @@
 // that copy does, so nothing fires twice.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
-import { theme, notify, shared, setShared, checking, props, exec, settings, layout, run, spaces, panes, home, watchFolder } from "herdr";
+import { theme, notify, shared, setShared, checking, props, exec, settings, layout, run, spaces, panes, home, watchFolder, window } from "herdr";
 import { DIR, load, update, groups, dueLabel, dateLabel, iso, SNOOZES, SNOOZE_FROM, dayField, timeField, nextHour, parseWhen } from "./feed.js";
 
 // Checks for one falling due and refreshes the countdowns; re-reads in case the folder watch
@@ -92,12 +92,17 @@ export default class Reminders extends View {
     cx.timer.every(EVERY, (cx) => { cx.spawn(async (cx) => { await this.reload(cx); }); });
   }
 
+  // Every redraw redraws the whole window: one comes when what was read changed, and on the
+  // clock (for "25 min overdue") only from the panel while it can be seen. The status copy keeps
+  // reminding either way.
   async reload(cx) {
-    const r = await load();
+    const r = await load(), read = JSON.stringify([r.reminders, r.skipped, r.error]);
     if (r.reminders) { this.list = r.reminders; this.skipped = r.skipped; }
     this.error = r.error;
     if (this.status && this.list) { this.remind(Date.now()); this.publish(Date.now()); }
-    cx.notify();
+    const changed = read !== this.read;
+    this.read = read;
+    if (changed || (!this.status && this.shown && window()?.visible !== false)) cx.notify();
   }
 
   // Written only when it changes: every write redraws every mod.

@@ -191,7 +191,8 @@ export class Tree {
           if (paths.length && context.watch === watch && this.current(context)) {
             context.dirtyAt = Date.now() + 1;
             context.filesStale = true;
-            this.refreshIfDue(cx);
+            // Out of sight it only notes the change; the tick reads it once the tree shows.
+            if (!hidden()) this.refreshIfDue(cx);
           }
         }
       } catch {
@@ -579,8 +580,10 @@ export class Tree {
   }
 
   render(cx) {
-    if (this.key() !== this.context?.key) this.refresh(cx);
-    else this.refreshIfDue(cx);
+    // key() also notes the terminal last focused in each tab. Out of sight (the drawer closed or on
+    // another tool), a focus change doesn't read the new folder: that waits until the tree shows.
+    const key = this.key();
+    if (!hidden()) { if (key !== this.context?.key) this.refresh(cx); else this.refreshIfDue(cx); }
     this.openAsked();
     this.resolvePending();
     const t = theme();

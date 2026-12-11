@@ -42,7 +42,8 @@ for macOS only.
 
 ## How it behaves
 
-- **The chip** reads every 5 s, at most every 15 s while the window is in the background.
+- **The chip** reads every 5 s, at most every 15 s while the window is in the background, and
+  not while it can't be seen (`window().visible` false). It redraws only when what it shows changed.
   Pressure 1 is Normal, 2 Warning and 4 Critical. In use is 100 minus
   `kern.memorystatus_level`.
 - **Critical pressure** brings a toast "Memory is critically low" / "Click to see what's using

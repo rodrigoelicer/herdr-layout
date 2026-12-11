@@ -60,7 +60,7 @@ export default class Tabs extends View {
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
     // The meeting alert's countdown.
-    cx.timer.every(15_000, (cx) => { if (shared("calendar.alert")) cx.notify(); });
+    cx.timer.every(15_000, (cx) => { if (shared("calendar.alert") && window()?.visible !== false) cx.notify(); }); // not while the window can't be seen
     // Redraws once files-edit has read the file icons (it may start after this mod).
     cx.spawn(async (cx) => { for (let i = 0; i < 100 && !fileIcons()?.ready(); i++) await cx.sleep(300); cx.notify(); });
   }

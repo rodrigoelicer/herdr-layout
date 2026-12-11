@@ -112,11 +112,15 @@ export default class Memory extends View {
     if (popup.id === props()?.overlay) { popup.id = null; popup.closedAt = Date.now(); }
   }
 
-  // The chip reads three times less often while the window is in the background.
+  // The chip reads three times less often while the window is in the background, not at all
+  // while it can't be seen (minimized, covered, the display asleep), and redraws only when what
+  // it shows changed: every redraw redraws the whole window.
   tick(cx) {
     if (this.reading) return;
+    if (this.status && window()?.visible === false) return;
     if (this.status && window()?.active === false && Date.now() - (this.at ?? 0) < STATUS_EVERY * 3) return;
     this.reading = true; this.at = Date.now();
+    const before = this.status ? JSON.stringify([this.pressure, this.error]) : null;
     cx.spawn(async (cx) => {
       try {
         this.pressure = await readPressure();
@@ -127,7 +131,10 @@ export default class Memory extends View {
         }
         this.error = null;
       } catch (e) { this.error = String(e?.message ?? e); }
-      finally { this.reading = false; cx.notify(); }
+      finally {
+        this.reading = false;
+        if (!this.status || JSON.stringify([this.pressure, this.error]) !== before) cx.notify();
+      }
     });
   }
 
