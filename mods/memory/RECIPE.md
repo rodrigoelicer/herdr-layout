@@ -56,9 +56,11 @@ for macOS only.
   click on the chip closes it, as do Esc and a click elsewhere.
 - **The palette's "What's using memory"** runs `mod.open {name: "memory"}`, which opens the
   same list at 440 × 500.
-- **The list** reads again every 4 s while open: the pressure, then the 60 processes using
-  the most memory (their memory footprint, what Activity Monitor shows), then each one's
-  owner, age and command line.
+- **The list** reads again every 4 s while open: the pressure, then every process's memory
+  (its footprint, what Activity Monitor shows: `top -l 1 -o mem -stats pid,mem`), then each
+  one's owner, age and command line (`ps -axo pid=,uid=,etime=,command=`). Apps are summed over
+  all their processes, so one with many small helpers isn't undercounted; the 60 rows using the
+  most are listed.
 - **Grouping**, in this order:
   - "Docker (OrbStack)" for anything under `/OrbStack.app/`, and "Virtual machines (Docker
     Desktop, Colima)" for `com.apple.Virtualization.VirtualMachine`;

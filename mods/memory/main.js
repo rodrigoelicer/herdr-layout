@@ -67,22 +67,26 @@ const elapsed = (etime) => {
   return days ? `${days} d` : hours ? `${hours} h` : `${Math.max(1, mins)} min`;
 };
 
-// The TOP processes by memory footprint (top's MEM, what Activity Monitor shows), with
-// their owners and command lines from ps: apps summed, the rest one row each.
+// Every process's memory footprint (top's MEM, what Activity Monitor shows), with their owners
+// and command lines from ps: apps summed over all their processes (a browser's or Slack's many
+// small helpers included, which a top-60 cut left out), the rest one row each; the TOP rows
+// using the most. Reading every process costs top and ps no more than 60.
 async function readProcesses(uid) {
-  const top = await exec("top", ["-l", "1", "-o", "mem", "-n", String(TOP), "-stats", "pid,mem"], { timeout: 10000 });
+  const top = await exec("top", ["-l", "1", "-o", "mem", "-stats", "pid,mem"], { timeout: 10000 });
   const mem = new Map();
   for (const line of top.stdout.split("\n")) {
     const m = /^\s*(\d+)\s+([\d.]+)([BKMG])[+-]?\s*$/.exec(line);
     if (m) mem.set(m[1], Number(m[2]) * UNIT[m[3]]);
   }
   if (!mem.size) return [];
-  const ps = await exec("ps", ["-o", "pid=,uid=,etime=,command=", "-p", [...mem.keys()].join(",")], { timeout: 5000 });
+  const ps = await exec("ps", ["-axo", "pid=,uid=,etime=,command="], { timeout: 5000 });
   const groups = new Map(), rows = [];
   for (const line of ps.stdout.split("\n")) {
     const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
     if (!m) continue;
-    const [, pid, owned, etime, command] = m, bytes = mem.get(pid) ?? 0;
+    const [, pid, owned, etime, command] = m;
+    if (!mem.has(pid)) continue;
+    const bytes = mem.get(pid);
     const home = owner(command);
     if (home) {
       const g = groups.get(home.group) ?? { key: `app-${home.group}`, name: home.group, bytes: 0, count: 0 };
@@ -94,7 +98,7 @@ async function readProcesses(uid) {
     rows.push({ key: `pid-${pid}`, pid, name: describe(command), command, bytes, age: elapsed(etime), stoppable: mine });
   }
   for (const g of groups.values()) rows.push({ ...g, detail: `${g.count} ${g.count === 1 ? "process" : "processes"}` });
-  return rows.sort((a, b) => b.bytes - a.bytes);
+  return rows.sort((a, b) => b.bytes - a.bytes).slice(0, TOP);
 }
 
 export default class Memory extends View {
