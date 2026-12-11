@@ -230,7 +230,9 @@ keyboard; a tab copy or a pane beside the terminals only while its tab is shown)
 runs:** `layout.hide`, `pane.close` and `pane.focus` (closing the pane beside the terminals),
 `tab.new` (Move to a tab; New agent or terminal tab; the editor fallback), `git-changes.reveal`.
 
-**Programs.** `git` (every read and action, always as an argv list, never a shell line),
+**Programs.** `git` (every read and action, always as an argv list, never a shell line; the
+files a commit changed are read NUL-separated, `--name-status -z` and `--numstat -z`, so names
+with accents, tabs or quotes come back as they are, not quoted),
 `find` (Manygit), `env` (Fetch all), `test -f` (before opening a file). Network: one GET a day
 to `https://api.github.com/repos/rabeeh-ta/herdr-git-graph/releases/latest`, no token. It
 reads files in your repositories (untracked files, for their diff).

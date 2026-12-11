@@ -499,24 +499,28 @@ export function gitError(result) {
 }
 
 // The files a commit changed against its first parent, joined from
-// --name-status and --numstat (renames off, so the paths match).
+// --name-status and --numstat (renames off, so the paths match). Both with -z: without it git
+// quotes a path with accents, tabs or quotes ("a\303\261o/x"), which then names no file.
 export function fileArgs(commit) {
   checkCommit(commit);
   const range = commit.parents.length ? [commit.parents[0], commit.hash] : null;
   const base = range ? ["diff", "--no-renames", "--no-ext-diff", ...range] : ["diff-tree", "--root", "--no-commit-id", "-r", "--no-renames", commit.hash];
-  return { status: [...base, "--name-status"], numstat: [...base, "--numstat"] };
+  return { status: [...base, "--name-status", "-z"], numstat: [...base, "--numstat", "-z"] };
 }
 
+// statusText: "<status>\0<path>\0" per file; numstatText: "<added>\t<deleted>\t<path>\0" (both -z).
 export function joinFiles(statusText, numstatText) {
   const stats = new Map();
-  for (const line of numstatText.split("\n").filter(Boolean)) {
-    const [a, d, ...path] = line.split("\t");
+  for (const entry of numstatText.split("\0").filter(Boolean)) {
+    const [a, d, ...path] = entry.split("\t");
     stats.set(path.join("\t"), { add: Number(a) || 0, del: Number(d) || 0, binary: a === "-" });
   }
-  return statusText.split("\n").filter(Boolean).map((line) => {
-    const [s, ...path] = line.split("\t"), p = path.join("\t");
-    return { path: p, status: s[0], ...(stats.get(p) ?? { add: 0, del: 0 }) };
-  });
+  const parts = statusText.split("\0"), files = [];
+  for (let i = 0; i + 1 < parts.length && parts[i]; i += 2) {
+    const p = parts[i + 1];
+    files.push({ path: p, status: parts[i][0], ...(stats.get(p) ?? { add: 0, del: 0 }) });
+  }
+  return files;
 }
 
 export function diffArgs(commit, path) {

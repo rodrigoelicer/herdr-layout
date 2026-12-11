@@ -766,8 +766,8 @@ export class Graph {
       try {
         let details;
         if (commit.uncommitted) {
-          const numstat = this.head ? await git(["diff", "--no-renames", "--no-ext-diff", "--numstat", "HEAD"]) : { stdout: "" };
-          const stats = joinFiles(this.files.map((f) => `${f.status}\t${f.path}`).join("\n"), numstat.stdout);
+          const numstat = this.head ? await git(["diff", "--no-renames", "--no-ext-diff", "--numstat", "-z", "HEAD"]) : { stdout: "" };
+          const stats = joinFiles(this.files.map((f) => `${f.status}\0${f.path}\0`).join(""), numstat.stdout);
           details = { files: stats.slice(0, 500), more: Math.max(0, stats.length - 500) };
         } else {
           // A stash that kept untracked files holds them in a commit of their own (its third parent).
