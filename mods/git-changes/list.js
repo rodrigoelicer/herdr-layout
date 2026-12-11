@@ -164,10 +164,15 @@ export class ChangesList {
     cx.spawn(async (cx) => { for (let i = 0; i < 100 && !fileIcons()?.ready(); i++) await cx.sleep(300); cx.notify(); });
     // The folder last shown, so a diff tab focused after a restart still has one.
     try { this.here = JSON.parse(localStorage.getItem("here") ?? "null") ?? undefined; } catch { this.here = undefined; }
+    // Unsent commit messages, by "<machine>\0<repo root>": moving to another folder (a click on a
+    // file opens its diff tab, another space) empties the box, and coming back to the repository
+    // brings its message back, also after a restart.
+    try { this.messages = JSON.parse(localStorage.getItem("messages") ?? "{}") ?? {}; } catch { this.messages = {}; }
     this.input = InputState.new({ placeholder: "Commit message" });
     this.input.on("change", (_e, cx) => {
       const hadMessage = Boolean(this.message.trim());
       this.message = this.input.value();
+      this.keepMessage();
       if (hadMessage !== Boolean(this.message.trim())) cx.notify();
     });
     this.input.on("submit", (_e, cx) => this.commit(cx));
@@ -223,6 +228,13 @@ export class ChangesList {
         if (context.watch === watch) context.watch = null;
       }
     });
+  }
+
+  keepMessage() {
+    if (!this.root) return;
+    const key = `${this.on ?? ""}\0${this.root}`;
+    if (this.message.trim()) this.messages[key] = this.message; else delete this.messages[key];
+    try { localStorage.setItem("messages", JSON.stringify(this.messages)); } catch { /* kept until Herdr quits */ }
   }
 
   // One visit to a folder: results from an earlier visit to the same folder are stale too.
@@ -296,6 +308,8 @@ export class ChangesList {
         ];
         if (!this.current(context)) return;
         this.root = root; this.on = on; this.hasHead = hasHead; this.branch = branch || null; this.files = files; this.limited = entries.length > 1000; this.error = null;
+        const kept = this.messages[`${on ?? ""}\0${root}`] ?? "";
+        if (kept && !this.message.trim()) { this.message = kept; this.input.set_value(kept); }
         this.follow();
       } catch (e) { if (this.current(context)) this.error = String(e); }
       finally {
@@ -428,7 +442,7 @@ export class ChangesList {
   commit(cx) {
     const message = this.message.trim();
     if (!message || !this.files.some((f) => f.section === "staged")) return;
-    this.act([["commit", "-m", message]], "Commit failed", cx, () => { this.message = ""; this.input.set_value(""); });
+    this.act([["commit", "-m", message]], "Commit failed", cx, () => { this.message = ""; this.input.set_value(""); this.keepMessage(); });
   }
 
   iconButton(id, glyph, label, action, t) {

@@ -138,6 +138,11 @@ stay. Commit: `git commit -m` with the message, staged files only; the field cle
 it. Enter in the field commits too; Esc leaves the field. One command runs at a time, and
 the list reloads after each.
 
+**An unsent message** is kept per repository (localStorage `messages`, keyed by machine and
+repository root, written as it is typed): moving to another folder or space empties the field,
+and coming back to that repository, from any of its folders and also after a restart, brings
+the message back. A commit forgets it.
+
 **The diff tab.** The first click on a file opens a tab in the space, named after the file,
 and later clicks reuse it: it is selected and renamed to the new file. A staged file's diff
 is HEAD against the index, an unstaged one's the index against the working tree, and an
