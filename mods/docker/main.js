@@ -206,14 +206,18 @@ export default class Docker extends View {
     if (this.selected && now - this.at.logs >= LOGS_EVERY * slow) this.readLogs(cx);
   }
 
+  // "slow": `docker ps` ran out of its 15 s (Docker Desktop starting, or its VM short of memory),
+  // which isn't the same as no docker command ("missing"); either way the rail's dot is cleared.
   readContainers(cx) {
     if (this.reading.ps) return;
     this.reading.ps = true; this.at.ps = Date.now();
+    const PS_TIMEOUT = 15000, started = Date.now(), outOfTime = () => Date.now() - started >= PS_TIMEOUT - 500;
     cx.spawn(async (cx) => {
       try {
         await this.readConfig();
-        const r = await exec("docker", ["ps", "-a", "--format", FORMAT], { timeout: 15000 });
-        if (r.code !== 0) {
+        const r = await exec("docker", ["ps", "-a", "--format", FORMAT], { timeout: PS_TIMEOUT });
+        if (r.code !== 0 && outOfTime()) { this.state = "slow"; this.error = null; }
+        else if (r.code !== 0) {
           this.state = /cannot connect|daemon|docker\.sock/i.test(r.stderr) ? "down" : "error";
           this.error = r.stderr.trim();
         } else {
@@ -223,8 +227,10 @@ export default class Docker extends View {
         // Written only when it changes: every write redraws every mod.
         const now = this.state === "ready" ? healthOf(this.containers, this.groups) : {};
         if (JSON.stringify(shared(HEALTH) ?? null) !== JSON.stringify(now)) setShared(HEALTH, now);
-      } catch (e) { this.state = "missing"; this.error = String(e?.message ?? e); }
-      finally { this.reading.ps = false; cx.notify(); }
+      } catch (e) {
+        this.state = outOfTime() ? "slow" : "missing"; this.error = String(e?.message ?? e);
+        if (JSON.stringify(shared(HEALTH) ?? null) !== "{}") setShared(HEALTH, {});
+      } finally { this.reading.ps = false; cx.notify(); }
     });
   }
 
@@ -615,6 +621,7 @@ export default class Docker extends View {
 
   empty(t) {
     const [title, body] = this.state === "missing" ? ["Docker isn't available", "The docker command wasn't found on your PATH."]
+      : this.state === "slow" ? ["Docker isn't answering", "docker ps took over 15 s: Docker Desktop may be starting, or short of memory. It's asked again in a moment."]
       : this.state === "down" ? ["Docker isn't running", "Start Docker Desktop and your containers show here."]
       : this.state === "error" ? ["Can't read containers", this.error]
       : this.state === "loading" ? ["Reading containers…", ""]

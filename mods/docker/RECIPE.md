@@ -91,6 +91,10 @@ background, radius 6, with an 11 px icon.
 
 - "Reading containers…"
 - "Docker isn't available": "The docker command wasn't found on your PATH."
+- "Docker isn't answering": "docker ps took over 15 s: Docker Desktop may be starting, or short
+  of memory. It's asked again in a moment." When `docker ps` runs out of its 15 s (it used to
+  read as "isn't available"); `docker.health` is cleared, so the rail's dot doesn't keep an old
+  colour.
 - "Docker isn't running": "Start Docker Desktop and your containers show here." On macOS, a
   "Start Docker Desktop" button (28 px, radius 7, `solid` with `solid_foreground` text).
 - "Can't read containers", with Docker's error text.
