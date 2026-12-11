@@ -11,11 +11,12 @@ Los marcados con ⭐ son mis favoritos.
 | --- | --- |
 | ⭐ `spaces-tree` | Barra lateral con tus espacios y sus agentes, sub-agentes y rama de git. Con clic derecho sobre un agente lo marcas como no leído, lo detienes, le cambias el nombre o lo cierras. Trae el mod de Claude Code `background-agents`, que le pasa los sub-agentes y el modelo. |
 | ⭐ `space-home` | Una pestaña Home por espacio: al cerrar las demás pestañas el espacio queda dormido, con sus chats recientes de Claude para retomarlos. |
+| ⭐ `git-graph` | Historial de git como el Git Graph de VS Code, con stashes, filtro de ramas y búsqueda. |
+| ⭐ `resume-chats` | Recupera tus chats de Claude después de reiniciar el Mac. Trae el mod de Claude Code que recuerda qué chat tenía cada pestaña. |
 | `tabs-graph` | Barra de pestañas con íconos de archivo y una cuenta regresiva a tu próxima reunión. |
 | `rail` | Íconos en el borde derecho que abren Archivos, Cambios, Docker, Calendario y Recordatorios en un panel. |
 | `files-edit` | Árbol de archivos con búsqueda y un editor. Arrastra un archivo a una terminal para pegar su ruta. |
 | `git-changes` | Agrega al stage, saca del stage, descarta, haz commit y mira los diffs. |
-| ⭐ `git-graph` | Historial de git como el Git Graph de VS Code, con stashes, filtro de ramas y búsqueda. |
 | `graph-chip` | Cmd-G abre Git Graph al lado de la terminal. |
 | `docker` | Contenedores con iniciar, detener, reiniciar y compose up, agrupados por proyecto. |
 | `calendar` | Las reuniones de hoy desde el Calendario de macOS, con botón para unirse y avisos antes de cada una. |
@@ -23,7 +24,6 @@ Los marcados con ⭐ son mis favoritos.
 | `mcp` | Los servidores MCP del proyecto y si cada uno conecta. |
 | `claude-usage` | Los límites de 5 horas y semanal de tu plan de Claude. Trae el mod de Claude Code `usage-feed`, que se los pasa. |
 | `memory` | La presión de memoria en la barra de estado, y qué está usando memoria. |
-| ⭐ `resume-chats` | Recupera tus chats de Claude después de reiniciar el Mac. Trae el mod de Claude Code que recuerda qué chat tenía cada pestaña. |
 
 ## Claude Code
 
@@ -31,6 +31,6 @@ Funcionan en cualquier terminal, con o sin Herdr.
 
 | Mod | Qué hace |
 | --- | --- |
-| `reply-contrast` | Enmarca la respuesta final de Claude y atenúa el texto entre herramientas. |
 | ⭐ `copy-button` | Un botón de copiar bajo cada bloque de la respuesta de Claude. |
+| `reply-contrast` | Enmarca la respuesta final de Claude y atenúa el texto entre herramientas. |
 | `compact-diffs` | Los cambios a archivos se muestran como una línea con conteos en vez del diff completo. |
