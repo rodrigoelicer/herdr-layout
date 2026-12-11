@@ -110,9 +110,9 @@ for macOS only.
 - **Programs** (all in macOS):
   - `sysctl -n kern.memorystatus_vm_pressure_level kern.memorystatus_level hw.memsize
     vm.swapusage`. Swap comes from `vm.swapusage`'s "used = …M" and "total = …M".
-  - `top -l 1 -o mem -n 60 -stats pid,mem`. Lines are read as a pid and a size with a `B`,
+  - `top -l 1 -o mem -stats pid,mem` (every process). Lines are read as a pid and a size with a `B`,
     `K`, `M` or `G` unit, maybe followed by `+` or `-`.
-  - `ps -o pid=,uid=,etime=,command= -p <pids>`. Ages come from `etime`
+  - `ps -axo pid=,uid=,etime=,command=`, kept for the pids top listed. Ages come from `etime`
     (`[[dd-]hh:]mm:ss`).
   - `id -u`, to know which processes are yours.
   - `kill -TERM <pid>`, and `kill -KILL <pid>`.
