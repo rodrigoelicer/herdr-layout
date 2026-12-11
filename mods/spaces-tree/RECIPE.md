@@ -110,9 +110,9 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
   - **Stop**, while it is working: presses its stop key (`hc interrupt <t> --timeout 3`, Esc for
     Claude), started before the popup closes.
   - **Rename**: `tab.rename {id: <its tab>}`; Herdr asks for the name, which the row then reads.
-  - **Copy resume command**, for a Claude chat with a `claude.session` label
-    (`claude-mods/resume-chats`): `cd '<claude.cwd>' && claude --resume <session>` to the
-    clipboard (`cx.write_to_clipboard`), with a success toast "Resume command copied" showing it.
+  - **Copy /resume command**, for a Claude chat with a `claude.session` label
+    (`claude-mods/resume-chats`): `/resume <session>` to the clipboard (`cx.write_to_clipboard`),
+    to paste at any Claude Code prompt, with a success toast "/resume command copied" showing it.
   - **Close chat** ("Close <program name>" for an agent other than Claude), after a line: closes
     its tab (`tab.close {id, confirmed: true}`), or only its pane (`pane.close`) when other
     terminals share the tab. While it is working or blocked, Herdr's `confirm` dialog asks first
@@ -210,7 +210,7 @@ machine ls --json`, and for Connect `hc machine rm <name> --json` and `hc machin
 **State**: shared `space.colors` (`{space id: color name}`); `localStorage` `agents.folded`,
 `machines.folded`, `machines.reconnecting`, and `changed` (each agent's last state and when).
 
-**Art**: `circle-dot.svg` (Mark as unread) and `copy.svg` (Copy resume command), after Lucide
+**Art**: `circle-dot.svg` (Mark as unread) and `copy.svg` (Copy /resume command), after Lucide
 (ISC). It draws the shipped `mods/workspace-chrome/` icons `plus.svg`, `branch.svg`,
 `spinner.svg`, `chevron-down.svg`, `chevron-right.svg`, `monitor.svg`, `server.svg`,
 `circle-check.svg`, `square.svg` (Stop), `square-pen.svg` (Rename) and `x.svg`, the shipped `icons/agent.svg`, and each program's icon from Herdr's program

@@ -3,7 +3,9 @@
 // a pane. Labels take double-clicks (checkout) and right-clicks (menus).
 import { div, svg, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { spaces, panes, focused, layout, exec, watchFolder, readTextFile, theme, settings, props, shared, setShared, openOverlay, home, notify, knownAgents, updates, nextCommand, run, window } from "herdr";
+import { spaces, panes, focused, layout, exec, watchFolder, readTextFile, theme, settings, props, shared, setShared, openOverlay, home, notify, knownAgents, updates, nextCommand, run, window as appWindow } from "herdr";
+// herdr's `window()` goes by another name here: `window` is GPUI's, which draws the lanes
+// (`window.paint_path`), and importing herdr's under that name left the history empty.
 import { layoutLanes } from "./lanes.js";
 import { READ, STATUS, STASHES, UNCOMMITTED, LABEL, logArgs, liveFilter, parseLog, parseStatus, parseStashes, withUncommitted, withStashes, labelsOf, hitLabel,
   menuFor, menuHeight, fileArgs, joinFiles, diffArgs, diffRows } from "./git.js";
@@ -257,7 +259,7 @@ export class Graph {
   }
 
   visible() {
-    if (window()?.visible === false) return false;
+    if (appWindow()?.visible === false) return false;
     if (this.hides) return findNode(layout(), this.hides)?.hidden !== true;
     return !(this.folder || this.beside) || this.ownTab === undefined || this.ownTab === focused()?.tab;
   }

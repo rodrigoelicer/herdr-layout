@@ -9,8 +9,8 @@
 //   too: it stays so until it is entered again, which marks it read.
 // - Rename: its tab (`tab.rename`, Herdr asks for the name), which is what the row reads.
 // - Stop, while it works: presses its stop key (`hc interrupt`, Esc for Claude).
-// - Copy resume command, for a Claude chat (its claude.session label, from
-//   claude-mods/resume-chats): `cd '<folder>' && claude --resume <session>`.
+// - Copy /resume command, for a Claude chat (its claude.session label, from
+//   claude-mods/resume-chats): `/resume <session>`, to pick it up from any Claude Code prompt.
 // - Close chat (Close <program> for another agent): its tab, or only its pane when other
 //   terminals share the tab. While it works or waits on you it asks first, in Herdr's confirm.
 import { div, svg } from "gpui-kit";
@@ -19,9 +19,8 @@ import { props, closeOverlay, openOverlay, notify, theme, run, hc, exec, agents,
 
 const ROW = 31, SEPARATOR = 9;
 // The most it can hold (a popup is as tall as its items; this is only its limit): read/unread or
-// Stop (one works, the other has ended), Rename, Copy resume command, a line and Close.
+// Stop (one works, the other has ended), Rename, Copy /resume command, a line and Close.
 export const MENU = { width: 230, height: 10 + ROW * 4 + SEPARATOR };
-const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
 
 // hc on the agent's machine: an address on another one reads "vps/t7", which is "t7" there.
 function hcFor(address, args) {
@@ -47,11 +46,10 @@ export class AgentMenu {
     });
   }
 
-  // The command that picks this chat up again: where it started, then its session.
+  // Claude Code's command that picks this chat up again, by its session id.
   resume(m) {
-    const l = terminals().find((k) => k.address === m.terminal)?.labels ?? {}, session = l["claude.session"];
-    if (!session) return null;
-    return `${l["claude.cwd"] ? `cd ${quote(l["claude.cwd"])} && ` : ""}claude --resume ${session}`;
+    const session = terminals().find((k) => k.address === m.terminal)?.labels?.["claude.session"];
+    return session ? `/resume ${session}` : null;
   }
 
   items() {
@@ -63,7 +61,7 @@ export class AgentMenu {
     }
     if (a?.status === "working") list.push({ id: "stop", label: "Stop", icon: "mods/workspace-chrome/square.svg" });
     if (m.tab) list.push({ id: "rename", label: "Rename", icon: "mods/workspace-chrome/square-pen.svg" });
-    if (this.resume(m)) list.push({ id: "resume", label: "Copy resume command", icon: "mods/spaces-tree/copy.svg" });
+    if (this.resume(m)) list.push({ id: "resume", label: "Copy /resume command", icon: "mods/spaces-tree/copy.svg" });
     const claude = a?.program?.key === "claude" || a?.app === "claude-code";
     list.push({ id: "close", label: claude ? "Close chat" : `Close ${a?.program?.name ?? "agent"}`, icon: "mods/workspace-chrome/x.svg", line: list.length > 0 });
     return list;
@@ -79,7 +77,7 @@ export class AgentMenu {
       const text = this.resume(m);
       cx.write_to_clipboard(text);
       closeOverlay(overlay);
-      notify({ title: "Resume command copied", body: text, level: "success", timeout: 3000 });
+      notify({ title: "/resume command copied", body: text, level: "success", timeout: 3000 });
       return;
     }
     // Started before the popup closes: an exec already running finishes after its task goes.
