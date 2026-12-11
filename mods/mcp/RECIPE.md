@@ -51,7 +51,11 @@ press refresh. A click on a server opens Claude Code's `/mcp` menu in a tab of i
 
 - **Following the project.** Every 2 s it looks at the focused terminal. When that is a local
   terminal in a folder it hasn't seen, it finds the folder's git root (`git -C <cwd> rev-parse
-  --show-toplevel`, else the folder itself) and follows that project. It starts at home.
+  --show-toplevel`) and follows that project. Outside git, the folder is a project of its own
+  only when it has servers of its own: a `.mcp.json` in it, or local ones in `~/.claude.json`
+  (`jq -e --arg p <cwd> '(.projects[$p].mcpServers // {}) | length > 0'`); any other folder
+  (`~/Downloads`, `/tmp`) follows home, whose list it would show, so a `cd` there starts no
+  check of its own. It starts at home.
   Terminals on other machines are ignored.
 - **Checking.** It runs `claude mcp list` in the project's root when all of these hold: the
   window is visible, no check is running, and the project has no reading, or one 30 minutes
@@ -59,8 +63,10 @@ press refresh. A click on a server opens Claude Code's `/mcp` menu in a tab of i
 - **Keeping readings.** Readings are kept per project, the 8 most recent, in the mod's
   `localStorage`, with the project it follows and the fold. A restart or a switch back lists
   at once.
-- **A failed check** is stored as a reading too, keeping the servers it had, so it isn't
-  retried every 2 s. "failed" shows until a check of that project works.
+- **A failed check** is stored in that project's reading (`error`, `failedAt`), keeping the
+  servers it had and when they were read, so it isn't retried every 2 s, and another project's
+  failure doesn't hide it. "failed" shows until a check of that project works, and the refresh
+  tooltip says "~/code/my-app: the check failed 2 min ago, last read 3 h ago."
 - **Refresh** checks the project now. While any check runs it does nothing, and its tooltip
   says "Checking ~/code/my-app…". Otherwise the tooltip reads "~/code/my-app: checked 5 min
   ago. Check again" ("just now", "N min", "N h", "N d").

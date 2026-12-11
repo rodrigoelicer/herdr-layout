@@ -102,12 +102,22 @@ function parse(stdout) {
   return servers.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
 }
 
+// The project Claude Code reads MCP servers for: the git checkout's top folder. Outside git, a
+// folder is a project of its own only when it has servers of its own (a .mcp.json, or local
+// ones in ~/.claude.json's projects); any other (~/Downloads, /tmp) lists what home does, so a
+// `cd` there doesn't start another ~15 s `claude mcp list` nor push real projects out of KEEP.
 async function rootOf(cwd) {
   try {
     const out = await exec("git", ["-C", cwd, "rev-parse", "--show-toplevel"], { timeout: 5000 });
     if (out.code === 0 && out.stdout.trim()) return out.stdout.trim();
-  } catch { /* not a repo, or git missing: the folder itself */ }
-  return cwd;
+  } catch { /* not a repo, or git missing */ }
+  if (cwd === home()) return cwd;
+  try {
+    if ((await exec("/bin/test", ["-f", `${cwd}/.mcp.json`])).code === 0) return cwd;
+    const local = await exec("jq", ["-e", "--arg", "p", cwd, "(.projects[$p].mcpServers // {}) | length > 0", `${home()}/.claude.json`], { timeout: 5000 });
+    if (local.code === 0) return cwd;
+  } catch { /* jq missing: as home */ }
+  return home();
 }
 
 function load(key, fallback) {
@@ -144,7 +154,6 @@ export default class McpConnectors extends View {
     this.folded = load("folded", false);
     this.showWaiting = false;
     this.running = null;
-    this.error = null;
     this.cwd = null;
     this.listHeight = 0;
     if (checking()) return;
@@ -167,7 +176,7 @@ export default class McpConnectors extends View {
     }
     if (this.running || window()?.visible === false) return;
     const reading = this.results[this.root];
-    if (!reading || Date.now() - reading.at >= EVERY) cx.spawn((cx) => this.check(cx, this.root));
+    if (!reading || Date.now() - Math.max(reading.at, reading.failedAt ?? 0) >= EVERY) cx.spawn((cx) => this.check(cx, this.root));
   }
 
   async check(cx, root) {
@@ -181,12 +190,12 @@ export default class McpConnectors extends View {
       const kept = Object.entries({ ...this.results, [root]: { at: Date.now(), servers } })
         .sort(([, a], [, b]) => b.at - a.at).slice(0, KEEP);
       this.results = Object.fromEntries(kept);
-      if (this.error?.root === root) this.error = null;
       save("results", this.results);
     } catch (e) {
-      // Kept as a reading too, so the tick doesn't retry it every 2 s.
-      this.error = { root, message: String(e?.message ?? e) };
-      this.results = { ...this.results, [root]: { ...this.results[root], at: Date.now(), servers: this.results[root]?.servers ?? [] } };
+      // Kept with that project's reading (each project its own), so the tick doesn't retry it
+      // every 2 s; its servers and when they were read stay as last read.
+      const last = this.results[root];
+      this.results = { ...this.results, [root]: { at: last?.at ?? 0, servers: last?.servers ?? [], failedAt: Date.now(), error: String(e?.message ?? e) } };
     }
     this.running = null;
     cx.notify();
@@ -250,11 +259,13 @@ export default class McpConnectors extends View {
 
   render() {
     const t = theme(), reading = this.results[this.root], servers = reading?.servers ?? [];
-    const busy = this.running === this.root, error = this.error?.root === this.root ? this.error.message : null;
+    const busy = this.running === this.root, error = reading?.error ?? null;
     const used = servers.filter((s) => STATES[s.state].used), waiting = servers.filter((s) => !STATES[s.state].used);
     const broken = used.filter((s) => s.state !== "ok").length;
     const root = v_flex().id("mcp").size_full().bg(t.chrome).border_t(1).border_color(t.border).text_size(12);
-    const where = `${tilde(this.root)}: ${reading ? `checked ${ago(Date.now() - reading.at)}` : "not checked yet"}.`;
+    const where = `${tilde(this.root)}: ${!reading ? "not checked yet" : error
+      ? `the check failed ${ago(Date.now() - reading.failedAt)}${reading.at ? `, last read ${ago(Date.now() - reading.at)}` : ""}`
+      : `checked ${ago(Date.now() - reading.at)}`}.`;
 
     if (narrow()) {
       this.fit();
