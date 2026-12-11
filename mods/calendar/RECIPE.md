@@ -166,7 +166,9 @@ with `open`: macOS then asks in its name and lists it under Privacy & Security >
   `NSCalendarsFullAccessUsageDescription` / `NSCalendarsUsageDescription` ("Herdr's calendar
   panel shows your meetings from the calendars on this Mac.").
 - `build.sh` (run once by the person, needs Xcode's command line tools for `swiftc`): makes
-  `helper/build/HerdrCalendar.app`, compiles `main.swift` with `swiftc -O`, and signs it ad hoc
+  `helper/build/HerdrCalendar.app`, compiles `main.swift` with `swiftc -O -target
+  <arch>-apple-macos14.0` (Info.plist's minimum: swiftc's default target can name a macOS newer
+  than the one running, which then refuses to open the app, error -10825), and signs it ad hoc
   with `codesign --force --sign - --requirements '=designated => identifier
   "local.herdr-calendar"'`, so macOS keeps the access it granted across rebuilds.
 - `main.swift` (AppKit + EventKit, accessory activation policy) takes a mode and `--out FILE`
@@ -187,7 +189,9 @@ with `open`: macOS then asks in its name and lists it under Privacy & Security >
     `attendees` (`status`, `role`, `kind`, `me`, `name`, `email`, `organizer`); `request` is
     `<id>@<start>`, `found` false when it's gone.
   - The call link is the first match, across the event's URL, location and notes, of Google
-    Meet, Teams (`teams.microsoft.com/l/meetup-join/…`, `teams.live.com/meet/…`), Zoom
+    Meet, Teams (`teams.microsoft.com/l/meetup-join/…` first, then the short
+    `teams.microsoft.com/meet/<id>?p=…` newer invites carry, alone in some; also on
+    `teams.cloud.microsoft` and `teams.live.com`), Zoom
     (`/j/`, `/my/`, `/w/`, `/s/`) or Webex, else the event's own http(s) URL. In `events` mode
     only that link leaves the helper, never the notes.
   - Day and time labels use the Mac's region settings; the mod never formats a date itself.

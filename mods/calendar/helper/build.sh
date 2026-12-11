@@ -8,6 +8,8 @@ app="build/HerdrCalendar.app"
 rm -rf build
 mkdir -p "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/Info.plist"
-swiftc -O -o "$app/Contents/MacOS/herdr-calendar" main.swift
+# The deployment target matches Info.plist's LSMinimumSystemVersion: swiftc's default can name a
+# macOS newer than the one running, and macOS then refuses to open the app (error -10825).
+swiftc -O -target "$(uname -m)-apple-macos14.0" -o "$app/Contents/MacOS/herdr-calendar" main.swift
 codesign --force --sign - --requirements '=designated => identifier "local.herdr-calendar"' "$app"
 echo "built $(pwd)/$app"

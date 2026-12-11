@@ -71,8 +71,11 @@ func hex(_ color: CGColor?) -> String? {
 // event's own URL. Only the link leaves this program, never the notes.
 let meetingPatterns = [
   #"https://meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}"#,
-  #"https://teams\.microsoft\.com/l/meetup-join/[^\s<>"']+"#,
-  #"https://teams\.live\.com/meet/[^\s<>"']+"#,
+  // Teams: the long meetup-join link first, then the short one (/meet/<id>?p=<passcode>) that
+  // invites have carried since 2024, alone in some; on its work, consumer (live.com) and
+  // cloud.microsoft domains.
+  #"https://teams\.(?:microsoft\.com|cloud\.microsoft)/l/meetup-join/[^\s<>"']+"#,
+  #"https://teams\.(?:microsoft\.com|cloud\.microsoft|live\.com)/meet/[^\s<>"']+"#,
   #"https://[\w.-]*zoom\.us/(?:j|my|w|s)/[^\s<>"']+"#,
   #"https://[\w.-]*webex\.com/[^\s<>"']+"#,
 ].map { try! NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
