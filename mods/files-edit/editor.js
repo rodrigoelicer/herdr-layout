@@ -26,6 +26,16 @@ export class FileEditor {
     this.findInput.on("submit", (e, cx) => { this.findStep(e.shift ? -1 : 1); cx.notify(); });
     this.findInput.on("focus", (_e, cx) => { this.find.typing = true; cx.notify(); });
     this.findInput.on("blur", (_e, cx) => { this.find.typing = false; cx.notify(); });
+    // While the editor or the find field has the keyboard, gpui-base's own text bindings come
+    // first: Cmd-F is its search (which Herdr doesn't show, so the key did nothing) and Escape
+    // its own. These, scoped to this pane's key context, are deeper than both keys.json and
+    // gpui-base, so they win. Installing them again on each start is harmless.
+    try {
+      cx.bind_keys([
+        { keystroke: "cmd-f", action: "files_edit_find", context: "FilesEditor > Input" },
+        { keystroke: "escape", action: "files_edit_find_close", context: "FilesEditor > Input" },
+      ]);
+    } catch {}
     // localStorage is per props, so per pane: it remembers the file this pane switched to.
     let open = null;
     try { open = JSON.parse(localStorage.getItem("open") ?? "null"); } catch { open = null; }
@@ -460,9 +470,14 @@ export class FileEditor {
     const rel = root && full.startsWith(root + "/") ? full.slice(root.length + 1) : full;
     const cut = rel.lastIndexOf("/"), dir = cut >= 0 ? rel.slice(0, cut + 1) : "", name = rel.slice(cut + 1);
     return v_flex().id("file-editor").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
+      .key_context("FilesEditor")
+      .on_action("files_edit_find", (_e, cx) => { this.openFind(); cx.notify(); })
+      // Escape with the bar shut is the editor's own again.
+      .on_action("files_edit_find_close", (_e, cx) => { if (!this.find.open) return cx.propagate(); this.closeFind(); cx.notify(); })
       .on_key_down((e, cx) => {
         const m = e.modifiers, cmd = (m.platform || m.control) && !m.alt;
-        // Cmd-F also comes as the files-edit.find command (keys.json); opening twice is harmless.
+        // Cmd-F reaches here only when no text field has the keyboard (else files_edit_find
+        // above); it also comes as the files-edit.find command (keys.json). Opening twice is harmless.
         if (cmd && !m.shift && e.key === "f" && this.code) { this.openFind(); cx.stop_propagation(); cx.notify(); return; }
         if (e.key === "escape" && this.find.open && !m.platform && !m.control && !m.alt && !m.shift) { this.closeFind(); cx.stop_propagation(); cx.notify(); return; }
         if (e.key !== "s" || !cmd || !editing) return;

@@ -300,8 +300,11 @@ Windows only, PowerShell's `Get-ChildItem` to list a folder.
 "mod:files-edit": { "cmd-w": "files-edit.close", "cmd-shift-w": "files-edit.close-pane", "cmd-f": "files-edit.find" }
 ```
 
-The editor also takes Cmd-F and Ctrl-F itself (`on_key_down`), so find works without that key
-too; opening the bar twice changes nothing.
+While the editor or the find field has the keyboard, keys.json never sees Cmd-F: gpui-base's
+text bindings come first. So the editor installs its own with `cx.bind_keys` (`cmd-f` →
+`files_edit_find`, `escape` → `files_edit_find_close`, both in context `FilesEditor > Input`)
+and answers them with `on_action` on its root (`key_context("FilesEditor")`). It also takes
+Cmd-F and Ctrl-F in `on_key_down`. Opening the bar twice changes nothing.
 
 **Works with.** `rail` (opens the drawer on `drawer-files`; command `rail.files`),
 `git-changes` and `tabs-graph` (use the icon lookup and the slots), `git-graph` (sends
@@ -336,6 +339,11 @@ too; opening the bar twice changes nothing.
 - `EditorState` draws no selection without the keyboard, and has no way to mark more than one
   range: find shows one match at a time, and says which in its own bar. An `InputState`'s
   `set_value` sends no `change`, so the bar searches again itself after setting the query.
+- Inside any `Input` (the editor too), gpui-base binds Cmd-F to its own search, which Herdr
+  doesn't show, and Escape to its own. Key bindings run before `on_key_down`, and the deepest
+  context wins, so a keys.json entry or a key handler never gets those keys there; only a
+  binding scoped under the editor's own context does. Escape with the bar shut is passed on
+  (`cx.propagate()`).
 - Find's offsets come from a regular expression over `value()` (the query escaped, `gi` or `g`),
   not from `toLowerCase()`, which can change a text's length and shift every offset after it.
 - Reveal in Finder, and the drop script's `cp`, `rm` and `mv`, assume macOS. A folder on
