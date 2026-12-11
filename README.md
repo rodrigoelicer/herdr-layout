@@ -1,13 +1,14 @@
 # herdr-layout
 
 Mods para [Herdr](https://herdr.dev) y Claude Code. Para agregar uno, pídele al agente de Herdr:
-"Agrega el mod `mods/<nombre>` de https://github.com/rodrigoelicer/herdr-layout".
+"Agrega el mod `mods/<nombre>` de https://github.com/rodrigoelicer/herdr-layout"
+(o `claude-mods/<nombre>` para los de Claude Code).
 
 ## Herdr
 
 | Mod | Qué hace |
 | --- | --- |
-| `spaces-tree` | Barra lateral con tus espacios y sus agentes, sub-agentes y rama de git. Con clic derecho sobre un agente lo marcas como no leído, lo detienes, le cambias el nombre o lo cierras. |
+| `spaces-tree` | Barra lateral con tus espacios y sus agentes, sub-agentes y rama de git. Con clic derecho sobre un agente lo marcas como no leído, lo detienes, le cambias el nombre o lo cierras. Trae el mod de Claude Code `background-agents`, que le pasa los sub-agentes y el modelo. |
 | `space-home` | Una pestaña Home por espacio: al cerrar las demás pestañas el espacio queda dormido, con sus chats recientes de Claude para retomarlos. |
 | `tabs-graph` | Barra de pestañas con íconos de archivo y una cuenta regresiva a tu próxima reunión. |
 | `rail` | Íconos en el borde derecho que abren Archivos, Cambios, Docker, Calendario y Recordatorios en un panel. |
@@ -17,20 +18,18 @@ Mods para [Herdr](https://herdr.dev) y Claude Code. Para agregar uno, pídele al
 | `graph-chip` | Cmd-G abre Git Graph al lado de la terminal. |
 | `docker` | Contenedores con iniciar, detener, reiniciar y compose up, agrupados por proyecto. |
 | `calendar` | Las reuniones de hoy desde el Calendario de macOS, con botón para unirse y avisos antes de cada una. |
-| `reminders` | Recordatorios que le pides a Claude, con Abrir en Claude cuando vencen. |
+| `reminders` | Recordatorios que le pides a Claude, con Abrir en Claude cuando vencen. Trae la skill de Claude Code que los crea. |
 | `mcp` | Los servidores MCP del proyecto y si cada uno conecta. |
-| `claude-usage` | Los límites de 5 horas y semanal de tu plan de Claude. |
+| `claude-usage` | Los límites de 5 horas y semanal de tu plan de Claude. Trae el mod de Claude Code `usage-feed`, que se los pasa. |
 | `memory` | La presión de memoria en la barra de estado, y qué está usando memoria. |
-| `resume-chats` | Recupera tus chats de Claude después de reiniciar el Mac. |
+| `resume-chats` | Recupera tus chats de Claude después de reiniciar el Mac. Trae el mod de Claude Code que recuerda qué chat tenía cada pestaña. |
 
 ## Claude Code
+
+Funcionan en cualquier terminal, con o sin Herdr.
 
 | Mod | Qué hace |
 | --- | --- |
 | `reply-contrast` | Enmarca la respuesta final de Claude y atenúa el texto entre herramientas. |
 | `copy-button` | Un botón de copiar bajo cada bloque de la respuesta de Claude. |
 | `compact-diffs` | Los cambios a archivos se muestran como una línea con conteos en vez del diff completo. |
-| `background-agents` | Muestra los sub-agentes y el modelo de Claude en `spaces-tree`. |
-| `usage-feed` | Le pasa los límites de tu plan a `claude-usage`. |
-| `reminders` | La skill que crea los recordatorios de `reminders`. |
-| `resume-chats` | Le dice a `resume-chats` qué chat tenía cada pestaña. |
