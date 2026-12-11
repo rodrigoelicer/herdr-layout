@@ -68,9 +68,18 @@ export default class Calendar extends View {
     this.offset = 0; this.extra = null; this.dayLoading = null;
     this.detail = null; this.notesOpen = false; this.guestsOpen = false; this.copied = null;
     this.reminded = new Map(Object.entries((this.status && store("reminded")) || {}));
+    // Each reminder toast's meeting, by the token in its action (`calendar.join-<token>`).
+    this.joins = new Map(Object.entries((this.status && store("joins")) || {}));
     this.alert = JSON.stringify(shared("calendar.alert") ?? null);
     if (checking()) return;
-    if (this.status) cx.spawn(async (cx) => { for (;;) { if ((await nextCommand()) === "join") this.join(); cx.notify(); } });
+    if (this.status) cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "join") this.join();
+        else if (command.startsWith("join-")) this.joinToasted(command.slice(5));
+        cx.notify();
+      }
+    });
     this.tick(cx);
     cx.timer.every(15_000, (cx) => this.tick(cx));
   }
@@ -127,15 +136,31 @@ export default class Calendar extends View {
         title: e.title,
         body: `${stage === "soon" ? `Starts in ${span(lead)}` : "Starting now"} (${e.startLabel} to ${e.endLabel})${e.link ? ". Click to join." : ""}`,
         level: "info", timeout: 120_000,
-        action: { name: e.link ? "calendar.join" : "rail.calendar" },
+        action: { name: e.link ? `calendar.join-${this.token(e)}` : "rail.calendar" },
       });
     }
     if (sound) chime(sound);
     if (changed) store("reminded", Object.fromEntries(this.reminded));
   }
 
-  // A reminder's click means the meeting it named: one that started under LATE ago (the
-  // "Starting now" toast), else the one about to start, before one already running.
+  // A toast's click joins the meeting that toast named, not whichever is next: its action carries
+  // a token (mod commands take no arguments) kept here with the meeting's id and link.
+  token(e) {
+    const token = `${Date.now().toString(36)}${this.joins.size}`;
+    this.joins.set(token, { id: e.id, link: e.link, start: e.start });
+    for (const [k, j] of this.joins) if (j.start < Date.now() - 6 * 3_600_000) this.joins.delete(k);
+    store("joins", Object.fromEntries(this.joins));
+    return token;
+  }
+
+  joinToasted(token) {
+    const j = this.joins.get(token);
+    if (!j) { this.join(); return; }
+    openUrl(visible(this.data ?? {}).find((e) => e.id === j.id)?.link || j.link);
+  }
+
+  // The Join command (Cmd/palette): one that started under LATE ago (the "Starting now" toast's),
+  // else the one about to start, before one already running.
   join() {
     const now = Date.now(), { current, next } = nowAndNext(this.data, visible(this.data), now);
     const fresh = current.find((e) => e.link && now - e.start < LATE);

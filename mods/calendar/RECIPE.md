@@ -112,8 +112,11 @@ A second copy of the mod sits in the status bar at 0 px and draws nothing.
 - **Reminders** (from the status-bar copy only): a toast 10 minutes before each timed meeting
   ("Starts in 10 min (10:00 to 10:30). Click to join.") with macOS's Glass sound, and one as it
   starts ("Starting now (…)") with Hero, still sent up to 2 minutes late (a Mac waking up),
-  never later. Toasts stay 2 minutes. A click joins when the meeting has a link, else opens the
-  drawer on the calendar. Several at once make one sound (Hero wins). No sound when Herdr's
+  never later. Toasts stay 2 minutes. A click joins that toast's meeting when it has a link (with
+  two meetings minutes apart, each toast its own), else opens the drawer on the calendar. The
+  action is `calendar.join-<token>`, mod commands taking no arguments: the status copy keeps each
+  token's meeting id and link (localStorage `joins`, 6 hours), and an unknown token joins as the
+  palette does. Several at once make one sound (Hero wins). No sound when Herdr's
   Settings > Play sounds is off. All-day, declined, canceled and hidden-calendar events get none,
   and none repeats after a reload or restart.
 - **Join from the palette:** "Join the current or next meeting" opens, in this order, the call
@@ -200,7 +203,7 @@ means "helper not built".
 `calendar.alert` (`{current: [{id, title, start, end, color}], next}` or null).
 
 **`herdr` calls:** `exec`, `readTextFile`, `home`, `appHome`, `shared`, `setShared`,
-`window()?.active`, `theme`, `notify` (with `action` `calendar.join` or `rail.calendar`),
+`window()?.active`, `theme`, `notify` (with `action` `calendar.join-<token>` or `rail.calendar`),
 `nextCommand`, `checking`, `props`, `settings()?.sounds?.enabled`, `layout`, and
 `/usr/bin/afplay /System/Library/Sounds/{Glass,Hero}.aiff` for the sounds. From `gpui-base`:
 `v_flex`, `h_flex`, `Scrollbar`, `TextView.markdown(…).raw_html(false).selectable(true)`.
