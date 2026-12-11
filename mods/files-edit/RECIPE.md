@@ -60,6 +60,10 @@ the dot and the letter; the tooltip is the path. The result the keyboard is on h
 - **Conflict bar** under the header when the file changed on disk under unsaved edits: fill
   `blocked` at alpha `1f`, "This file changed on disk since you opened it." at 12 px, and the
   buttons "Reload" and "Keep mine" (solid).
+- **Gone bar**, the same look, when the file is no longer on disk (deleted, or moved away):
+  "This file is gone from disk (deleted or moved)." with a "Restore" button that writes it back;
+  with unsaved edits, "… Save makes it again with your changes; Revert drops them." and the
+  header's Save and Revert. It goes once the file is back or saved.
 - A red line (`ansi1`, 12 px) when a save fails: "Save failed: …".
 - **The editor**: Herdr's code editor, with line numbers, in the terminal font and size
   (`settings().font_family`, `font_size`). Syntax colours from the theme: keyword `ansi5`,
@@ -136,10 +140,15 @@ meanwhile, the conflict bar shows instead.
 file, quitting or a reload keeps them; opening the file again brings them back, with the
 conflict bar if the file changed since. Two editors on one file don't fight: the one showing
 the draft owns it, and the other one shows the disk until the first closes, then takes it up.
+A file with a draft that is gone from disk (an agent deleted or renamed it) still opens, from the
+draft, on the gone bar, and Save makes the file again (written only if nothing is there yet); if a
+file appears at that path meanwhile, the draft opens on the conflict bar instead.
 
 **Closing.** Cmd-W closes the tab and Cmd-Shift-W the pane, as anywhere. On an editor with
 unsaved edits they first ask, in Herdr's confirm dialog (420 × 190): "Close notes.md?",
 "It has unsaved changes. They are kept as a draft: opening the file again brings them back."
+(for a file gone from disk: "It has unsaved changes and its file is gone from disk. They are kept
+as a draft, which opens only if a file is at this path again: Save first to make the file."
 
 **Drop from Finder.** Files and folders dropped on a folder row are copied into it; on a file
 row, into the folder it is in; anywhere else on the panel, into the folder the tree shows. A

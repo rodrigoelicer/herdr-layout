@@ -49,8 +49,10 @@ export class FileEditor {
     else this.dropDraft();
   }
 
+  // A draft of a file gone from disk (base null) has no base to hash: "absent" matches no file,
+  // so if one appears at that path again the draft opens on the conflict bar.
   keepDraft(owner) {
-    if (this.hashed !== this.base) { this.hashed = this.base; this.baseHash = hash(this.base); }
+    if (this.hashed !== this.base) { this.hashed = this.base; this.baseHash = this.base === null ? "absent" : hash(this.base); }
     state.drafts.set(this.full, { text: this.code.value(), base: this.base, baseHash: this.baseHash, at: Date.now(), owner });
     markDrafts();
   }
@@ -88,7 +90,7 @@ export class FileEditor {
     const d = state.drafts.get(this.full);
     if (!d || d.owner === this.slot || this.heldElsewhere(d, this.full)) return;
     this.claimDraft(this.full);
-    this.conflict = d.base === undefined && d.baseHash !== hash(this.base);
+    this.conflict = d.base === undefined && this.base !== null && d.baseHash !== hash(this.base);
     if (d.base !== undefined) this.base = d.base;
     this.code.set_value(d.text);
     this.edited = false;
@@ -101,7 +103,7 @@ export class FileEditor {
     this.stash();
     this.code?.release();
     const gen = this.gen = (this.gen ?? 0) + 1;
-    Object.assign(this, { code: null, full, root, on, fileError: null, dirty: false, locked: null, conflict: false, note: null, edited: false });
+    Object.assign(this, { code: null, full, root, on, fileError: null, dirty: false, locked: null, conflict: false, gone: false, note: null, edited: false });
     this.publish();
     try { localStorage.setItem("open", JSON.stringify({ file: full, root, on, n: this.n })); } catch { /* not remembered */ }
     this.watch(cx);
@@ -109,17 +111,23 @@ export class FileEditor {
     cx.spawn(async cx => {
       try {
         await loadDrafts();
-        const text = await readTextFile(full, { on });
+        const read = await readTextFile(full, { on });
         if (this.gen !== gen) return;
-        if (text === null) { this.fileError = "This file is no longer available"; return; }
+        // Gone from disk (deleted, or moved away) with unsaved edits: the draft still opens, the
+        // gone bar says so, and Save makes the file again.
+        const orphan = read === null ? this.claimDraft(full) : null;
+        if (read === null && !orphan) { this.fileError = "This file is no longer available"; return; }
+        const text = read ?? orphan.text;
         if (text.includes("\0")) { this.fileError = "Binary file · no text preview"; return; }
         const name = baseName(full), ext = name.includes(".") ? name.split(".").pop() : "txt";
         // A read-only file leaves its draft where it is.
-        const locked = lockedBy(text, on), draft = locked ? null : this.claimDraft(full);
-        // base: the file as last read or saved, what a save expects to still find on disk. A
-        // draft read back from disk knows only its base's hash: a file changed since is a conflict.
-        this.locked = locked; this.base = draft?.base ?? text; this.crlf = text.includes("\r\n");
-        this.conflict = Boolean(draft && draft.base === undefined && draft.baseHash !== hash(text));
+        const locked = lockedBy(text, on), draft = locked ? null : orphan ?? this.claimDraft(full);
+        // base: the file as last read or saved, what a save expects to still find on disk (null:
+        // no file there). A draft read back from disk knows only its base's hash: a file changed
+        // since is a conflict.
+        this.gone = read === null;
+        this.locked = locked; this.base = this.gone ? null : draft?.base ?? text; this.crlf = text.includes("\r\n");
+        this.conflict = Boolean(!this.gone && draft && draft.base === undefined && draft.baseHash !== hash(text));
         this.ext = ext; this.indent = indentOf(text, ext);
         this.large = text.length > PLAIN_ABOVE; this.colored = !this.large || state.colored.has(full);
         this.code = this.makeCode(draft?.text ?? (text.length > PREVIEW ? text.slice(0, PREVIEW) + "\n… (file truncated)" : text));
@@ -190,12 +198,16 @@ export class FileEditor {
     });
   }
 
-  // An open file with no edits follows the disk; one with edits only learns that the disk moved under it.
+  // An open file with no edits follows the disk; one with edits only learns that the disk moved
+  // under it. A file gone from disk shows the gone bar until it is back or saved again.
   async syncOpen() {
     const code = this.code, full = this.full, on = this.on;
     if (!code || this.saving) return;
     const disk = await readTextFile(full, { on }).catch(() => undefined);
-    if (this.code !== code || disk === undefined || disk === null || disk === this.base) return;
+    if (this.code !== code || disk === undefined) return;
+    if (disk === null) { this.gone = true; return; }
+    this.gone = false;
+    if (disk === this.base) return;
     if (this.dirty) { this.conflict = true; return; }
     if (lockedBy(disk, on) !== this.locked || disk.length > PREVIEW) return;
     this.base = disk; this.crlf = disk.includes("\r\n");
@@ -205,16 +217,17 @@ export class FileEditor {
   // A CRLF file is written back with CRLF, whatever the editor holds.
   toDisk(text) { return this.crlf ? text.replace(/\r?\n/g, "\r\n") : text; }
 
-  // Writes the buffer if the file on disk is still `expected` (the base, unless overwriting).
-  save(cx, expected = this.base) {
-    if (!this.code || this.locked || this.saving || (!this.dirty && !this.conflict)) return;
+  // Writes the buffer if the file on disk is still `expected` (the base, unless overwriting;
+  // null while it is gone from disk, which makes it again).
+  save(cx, expected = this.gone ? null : this.base) {
+    if (!this.code || this.locked || this.saving || (!this.dirty && !this.conflict && !this.gone)) return;
     const code = this.code, full = this.full, text = this.toDisk(code.value());
     this.saving = true; this.note = null;
     cx.spawn(async cx => {
       try {
         await writeTextFile(full, text, expected);
         if (this.code === code) {
-          this.base = text; this.conflict = false; this.dirty = this.toDisk(code.value()) !== text;
+          this.base = text; this.conflict = false; this.gone = false; this.dirty = this.toDisk(code.value()) !== text;
           if (!this.dirty) this.dropDraft();
           this.publish();
         }
@@ -256,7 +269,9 @@ export class FileEditor {
     if (!this.dirty) { run(command.name, command.args); return; }
     openOverlay({ mod: "confirm", kind: "dialog", width: 420, height: 190, props: {
       title: `Close ${baseName(this.full)}?`,
-      detail: "It has unsaved changes. They are kept as a draft: opening the file again brings them back.",
+      detail: this.gone
+        ? "It has unsaved changes and its file is gone from disk. They are kept as a draft, which opens only if a file is at this path again: Save first to make the file."
+        : "It has unsaved changes. They are kept as a draft: opening the file again brings them back.",
       command } });
   }
 
@@ -313,6 +328,11 @@ export class FileEditor {
         .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child("This file changed on disk since you opened it."))
         .child(button("file-reload", "Reload", false, cx => this.revert(cx)))
         .child(button("file-overwrite", "Keep mine", true, cx => this.overwrite(cx)))))
+      .when(this.gone && !this.conflict && Boolean(this.code), el => el.child(h_flex().flex_none().px(12).py(8).gap(8).items_center().border_b(1).border_color(t.border).bg(t.blocked + "1f")
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.foreground).child(this.dirty
+          ? "This file is gone from disk (deleted or moved). Save makes it again with your changes; Revert drops them."
+          : "This file is gone from disk (deleted or moved)."))
+        .when(editing && !this.dirty, el => el.child(button("file-restore", "Restore", false, cx => this.save(cx))))))
       .when(Boolean(this.note), el => el.child(div().flex_none().px(12).py(6).text_size(12).text_color(t.ansi1).border_b(1).border_color(t.border).child(this.note)))
       .child(this.code
         ? Editor.new(this.code).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0)
