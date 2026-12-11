@@ -97,8 +97,10 @@ for a remote space). A mod pane in a tab with a terminal uses that terminal; a f
 the Files editor uses the folder the file was opened from; any other mod pane keeps the
 folder last shown in that space. A space asleep on its Home (`space-home`, no terminals) shows
 where its first terminal last was (shared `space-home.spaces[<id>].place`), not the folder it
-was made in. A copy opened in a tab (Move to a tab) stays on its folder. The pane beside the terminals
-follows the focused terminal of its own tab.
+was made in. A copy opened in a tab (Move to a tab) stays on its folder, on its machine. The pane
+beside the terminals follows the focused terminal of its own tab; while it has the keyboard
+itself, the terminal last focused in that tab (else the one it was split from), so clicking into
+the graph never switches it to another terminal's repository.
 Switching back to a folder seen recently shows it at once (eight are kept) while it reads
 again. Other spaces' folders are read ahead in the background, at most seven a pass and each
 at most once in 10 minutes (with more folders open than are kept, each pass would otherwise push
@@ -107,7 +109,8 @@ own tab's terminals' folders, the only ones it can show.
 
 **Staying current.** On this machine it watches the repository: a commit, checkout, fetch or
 any ref change reloads the history; an edit in the working tree updates the uncommitted row,
-at most every 1.5 s. Remote spaces are read again every 15 s. Its own git reads never wake the
+at most every 1.5 s, and its open details and diff too, also when the changed files are the same
+ones (an agent editing them). An untracked file's diff there is the whole file. Remote spaces are read again every 15 s. Its own git reads never wake the
 watch. While its section is closed or its tab isn't shown (a tab copy or the pane beside the
 terminals), or the window can't be seen (`window().visible` false), it reads nothing; within a second of
 showing again it catches up.
@@ -169,7 +172,8 @@ refresh.
 **Closing and Move to a tab.** Cmd-G (the chip) closes the pane beside the terminals and gives
 the keyboard back to the terminal it was split from; so does the pane header's ×. Move to a tab
 closes that pane and opens the graph in a new tab named `Git · my-app` on the repository (or
-Manygit folder) it was showing; closing that tab is how it goes. Move to a tab shows in the
+Manygit folder) it was showing, on its machine (props `{folder, on}`), or shows the one already
+open by that name in the space; closing that tab is how it goes. Move to a tab shows in the
 pane beside the terminals and in a copy whose layout block names itself in `props.hides`; Hide
 (close a layout section) only in the latter.
 

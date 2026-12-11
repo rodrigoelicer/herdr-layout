@@ -48,7 +48,7 @@ Each mod's folder has a `RECIPE.md`, in the form herdr.dev asks for: what it sho
 - "Open Changes", in the uncommitted changes' details, opens the drawer on `git-changes`.
 - A pane beside the terminals (`props.beside`, what `graph-chip` opens): it follows the focused terminal of its tab, reads only while its tab shows, and closing it (Cmd-G) gives the keyboard back to the terminal it was split from.
 - A Hide button in the toolbar when the layout names the node it sits in (`props.hides`); the keyboard goes back to the terminal.
-- Move to a tab (in the pane beside the terminals, or a section with `hides`): opens the graph in a tab of its own, next to the agents' tabs, on the repository it shows (`Git · repo`), and closes the pane; closing that tab is how it goes away.
+- Move to a tab (in the pane beside the terminals, or a section with `hides`): opens the graph in a tab of its own, next to the agents' tabs, on the repository it shows (`Git · repo`), or shows the one already open, and closes the pane; closing that tab is how it goes away.
 
 ## Setting up on a Mac
 

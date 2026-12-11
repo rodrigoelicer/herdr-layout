@@ -29,19 +29,24 @@ function paneFrame(node) {
   return null;
 }
 
-// A mod pane has no folder. One beside terminals reads its tab's terminal; a file tab reads the
+// A mod pane has no folder. One beside terminals reads a terminal of its tab: the one last
+// focused there, else the one it was split from (`beside`), else the tab's first, so clicking
+// into the graph keeps the repository the terminal showed; a file tab reads the
 // folder its file was opened from (the files-edit mod records it in shared "files-edit.slots",
 // which git-changes reads too); any other (a diff tab) stays on the folder last shown in its
 // space. Falling through to the space's folder would show `~`, which isn't a repository; a
-// space asleep on its Home (mods/space-home) reads where its first terminal last was.
-const lastIn = new Map();
-function location(folder) {
-  if (folder) return { cwd: folder, on: null };
+// space asleep on its Home (mods/space-home) reads where its first terminal last was. A copy in
+// a tab of its own reads its `folder`, on its machine (`folderOn`).
+const lastIn = new Map(), lastTerminalIn = new Map();
+function location(folder, beside = null, folderOn = null) {
+  if (folder) return { cwd: folder, on: folderOn };
   const space = spaces().find((s) => s.active), f = focused(), all = panes();
   let pane = f?.pane ? all.find((p) => p.pane === f.pane) : null;
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
+  if (pane?.terminal) lastTerminalIn.set(pane.tab, pane.pane);
   if (pane && !pane.terminal) {
-    const terminal = all.find((p) => p.tab === pane.tab && p.terminal);
+    const inTab = (id) => (id ? all.find((p) => p.pane === id && p.tab === pane.tab && p.terminal) : null);
+    const terminal = inTab(lastTerminalIn.get(pane.tab)) ?? inTab(beside) ?? all.find((p) => p.tab === pane.tab && p.terminal);
     if (!terminal) {
       const editor = Object.values(shared("files-edit.slots") ?? {}).find((e) => e?.pane === pane.pane);
       const dir = editor?.root || editor?.file?.replace(/[\\/][^\\/]*$/, "");
@@ -185,6 +190,8 @@ const tagsShown = () => shared("git-graph.tags") === true;
 export class Graph {
   init(cx) {
     this.folder = props()?.folder ?? null;
+    // A tab copy's machine (null: this computer), so a remote space's graph stays on it.
+    this.folderOn = props()?.on ?? null;
     // The layout node this copy sits in, when it can hide it: a Hide button in the toolbar.
     this.hides = props()?.hides ?? null;
     // A pane beside the terminals in a tab (graph-chip splits it off): the id of the pane it
@@ -258,7 +265,7 @@ export class Graph {
   // A frame later: a handle focused before its section or tab is drawn doesn't take the keyboard.
   takeKeyboard(cx) { cx.timer.after(30, () => this.handle.focus()); }
 
-  key() { return JSON.stringify(location(this.folder)); }
+  key() { return JSON.stringify(location(this.folder, this.beside, this.folderOn)); }
 
   reset() {
     Object.assign(this, folderState());
@@ -317,7 +324,7 @@ export class Graph {
   // load for the old one finds itself stale and drops its result.
   // timer: the 15 s re-read, which doesn't search a folder again that held no repositories.
   refresh(cx, full = true, timer = false) {
-    const { cwd, on } = location(this.folder), context = this.key();
+    const { cwd, on } = location(this.folder, this.beside, this.folderOn), context = this.key();
     if (context !== this.context) { this.enter(context); full = true; }
     if (!cwd) { this.state = "nofolder"; return; }
     // A repository opened from the Manygit list loads in place of the folder.
@@ -341,13 +348,13 @@ export class Graph {
           if (!on) this.watch(read.root, context, cx);
           // A second look that finds nothing new leaves the table as it is.
           const shown = this.state === "ready" || this.state === "empty";
-          if (shown && read.signature === this.signature && read.scope === this.scope && sameFiles(read.files, this.files)) return;
+          if (shown && read.signature === this.signature && read.scope === this.scope && sameFiles(read.files, this.files)) { this.freshUncommitted(cx); return; }
           Object.assign(this, read);
         } else {
           const status = await exec("git", [...READ, ...STATUS], { cwd: this.root, on: this.on });
           if (stale()) return;
           const files = status.code === 0 ? parseStatus(status.stdout) : [];
-          if (sameFiles(files, this.files)) return;
+          if (sameFiles(files, this.files)) { this.freshUncommitted(cx); return; }
           this.files = files;
         }
         this.build();
@@ -779,7 +786,10 @@ export class Graph {
         let details;
         if (commit.uncommitted) {
           const numstat = this.head ? await git(["diff", "--no-renames", "--no-ext-diff", "--numstat", "-z", "HEAD"]) : { stdout: "" };
-          const stats = joinFiles(this.files.map((f) => `${f.status}\0${f.path}\0`).join(""), numstat.stdout);
+          // An untracked file keeps its flag: its diff is the file itself, which `git diff` doesn't show.
+          const untracked = new Set(this.files.filter((f) => f.untracked).map((f) => f.path));
+          const stats = joinFiles(this.files.map((f) => `${f.status}\0${f.path}\0`).join(""), numstat.stdout)
+            .map((f) => (untracked.has(f.path) ? { ...f, untracked: true } : f));
           details = { files: stats.slice(0, 500), more: Math.max(0, stats.length - 500) };
         } else {
           // A stash that kept untracked files holds them in a commit of their own (its third parent).
@@ -800,9 +810,10 @@ export class Graph {
     });
   }
 
-  openDiff(commit, file, cx) {
+  // keep: the diff shown is read again, and stays until the new one is in (no "Loading").
+  openDiff(commit, file, cx, keep = false) {
     const hash = commit.hash;
-    this.diff = { path: file.path, hash, rows: null, width: 300 };
+    if (!keep || this.diff?.path !== file.path) this.diff = { path: file.path, hash, rows: null, width: 300 };
     cx.spawn(async (cx) => {
       let rows;
       try {
@@ -822,6 +833,16 @@ export class Graph {
       cx.notify();
     });
     cx.notify();
+  }
+
+  // The uncommitted row's open details and diff, read again when its list of changed files is
+  // the same: an agent editing the same files changes their counts and diff, not the list.
+  freshUncommitted(cx) {
+    const row = this.commits[0];
+    if (this.selected !== UNCOMMITTED || !this.details || !row?.uncommitted) return;
+    this.loadDetails(row, cx);
+    const file = this.diff?.hash === UNCOMMITTED ? this.details.files?.find((f) => f.path === this.diff.path) : null;
+    if (file) this.openDiff(row, file, cx, true);
   }
 
   // ---- drawing
@@ -1044,10 +1065,15 @@ export class Graph {
   // Moves the graph out of its section (or its pane beside the terminals, which closes) into a
   // tab of its own beside the agents' tabs, on the repository (or Manygit folder) it shows now.
   // In that tab the Git Graph chip leaves it alone; closing the tab is how it goes away.
+  // A tab already open on it (by its name, in this space) is shown instead of a second one.
   moveToTab() {
     const folder = this.root || this.cwd, own = this.beside ? this.ownPane() : null;
+    const name = `Git · ${folder.replace(/\/+$/, "").split("/").pop() || folder}`;
     if (this.hides) run("layout.hide", { id: this.hides });
-    run("tab.new", { name: `Git · ${folder.replace(/\/+$/, "").split("/").pop() || folder}`, mod: "git-graph", props: { folder } });
+    const space = spaces().find((s) => s.active), graphTabs = new Set(panes().filter((p) => p.mod === "git-graph").map((p) => p.tab));
+    const open = space?.tabs.find((t) => t.name === name && graphTabs.has(t.id) && t.id !== this.ownTab);
+    if (open) run("tab.select", { id: open.id });
+    else run("tab.new", { name, mod: "git-graph", props: { folder, on: this.on ?? null } });
     if (own) run("pane.close", { pane: own });
   }
 
