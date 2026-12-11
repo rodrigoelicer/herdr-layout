@@ -12,7 +12,8 @@ there closes every other tab at once.
 
 **In the tab bar** (`tabs-graph`): the house button left of the tabs (see its recipe). Home is
 never one of the tabs in the strip, and Cmd-1…9, Ctrl-Tab and the wheel skip it while another
-tab shows (it is settled).
+tab shows (it is settled). On Home, which showing unsettles, Cmd-1…9 still pick the space's
+first to ninth other tab.
 
 **In the sidebar** (`spaces-tree`): an asleep space that isn't shown has its avatar at 45%
 opacity and its name in `muted`. It keeps the name it had while it ran (see below).
@@ -73,7 +74,11 @@ opacity and its name in `muted`. It keeps the name it had while it ran (see belo
   `tab.new {space, folder, name: "Claude Code", argv: ["claude"]}`, Terminal the same without
   `argv` and `name`. Cmd-Shift-T and Cmd-T do the same while Home has the keyboard
   (`keys.json`'s `mod:space-home` section sends `space-home.claude` and `space-home.shell`;
-  the copy whose Home is on screen acts).
+  the copy whose Home is on screen acts). Cmd-1…9 there send `space-home.select-1`…`-9`, which
+  select the Nth of the space's other unsettled tabs (`tab.select {id}`): Herdr's own
+  `tab.select:N` counts Home too while it shows.
+- **A terminal split beside Home** (Cmd-D on Home) counts as one of the space's terminals: the
+  space is awake while it runs, and Put to sleep closes it (`pane.close`) with the other tabs.
 - **Chats** are read from `~/.claude/projects/<folder with every character but letters and
   digits as "-">/*.jsonl`, for each remembered folder (else `place`), newest first by the
   file's modification time, merged and cut to 10 (or 40). A chat's title is its last
@@ -81,8 +86,9 @@ opacity and its name in `muted`. It keeps the name it had while it ran (see belo
   read once per file and modification time, and only for the chats shown. They are read when
   Home shows, when its folders change, and every 20s while it shows (the window visible).
   Only for spaces on this computer.
-- **A click on a chat**: open in a live terminal (its `claude.session` label) goes there
-  (`agent.focus`); else `tab.new {space, folder: <its folder>, argv: ["claude", "--resume",
+- **A click on a chat**: open in a live terminal (its `claude.session` label, and that terminal
+  runs Claude now, `program.key === "claude"`: the label outlives a Claude that crashed or was
+  killed, leaving a bare shell) goes there (`agent.focus`); else `tab.new {space, folder: <its folder>, argv: ["claude", "--resume",
   <id>]}`.
 - **Put to sleep** (Home's button, or the palette's "Put this space to sleep" for the shown
   space) selects Home and closes every other tab (`tab.close {id, confirmed: true}`): their
@@ -97,7 +103,7 @@ the block `status-space-home`, `{ "mod": "space-home", "props": { "view": "keepe
 `size: {px: 0}`. Home panes are made by the keeper, with props `{space}`.
 
 **Keys** (`keys.json`): `"mod:space-home": { "cmd-t": "space-home.shell", "cmd-shift-t":
-"space-home.claude" }`.
+"space-home.claude", "cmd-1": "space-home.select-1", … "cmd-9": "space-home.select-9" }`.
 
 **Files**
 - `mod.json`: `{"place": "none", "title": "Home", "palette": [...]}` with `space-home.show`

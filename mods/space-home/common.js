@@ -15,12 +15,13 @@ export function homeTab(s, ps) {
   return s.tabs.find((t) => mine.has(t.id)) ?? null;
 }
 
-// The space's tabs other than Home, and the terminals in them.
+// The space's tabs other than Home, and its terminals: theirs, and any split beside Home in
+// its own tab (Cmd-D on Home), which keep the space awake too.
 export function contents(s, ps) {
   const home = homeTab(s, ps);
   const tabs = s.tabs.filter((t) => t.id !== home?.id);
   const ids = new Set(tabs.map((t) => t.id));
-  return { home, tabs, terminals: ps.filter((p) => p.terminal && ids.has(p.tab)) };
+  return { home, tabs, terminals: ps.filter((p) => p.terminal && (ids.has(p.tab) || p.tab === home?.id)) };
 }
 
 // Agents in the space that are doing something or waiting on the person.
@@ -29,10 +30,11 @@ export const busyAgents = (s) => agents().filter((a) => a.space === s.id && (a.s
 // Puts a space to sleep: Home is shown and every other tab closes (their programs end). Claude
 // chats are saved by Claude itself, and Home lists them to pick up again.
 export function sleep(s, ps) {
-  const { home, tabs } = contents(s, ps);
+  const { home, tabs, terminals } = contents(s, ps);
   if (!home) return false;
   if (!home.active) run("tab.select", { id: home.id });
   for (const t of tabs) run("tab.close", { id: t.id, confirmed: true });
+  for (const p of terminals) if (p.tab === home.id) run("pane.close", { pane: p.pane });
   return true;
 }
 

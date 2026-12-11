@@ -80,7 +80,16 @@
   },
   "mod:space-home": {
     "cmd-t": "space-home.shell",
-    "cmd-shift-t": "space-home.claude"
+    "cmd-shift-t": "space-home.claude",
+    "cmd-1": "space-home.select-1",
+    "cmd-2": "space-home.select-2",
+    "cmd-3": "space-home.select-3",
+    "cmd-4": "space-home.select-4",
+    "cmd-5": "space-home.select-5",
+    "cmd-6": "space-home.select-6",
+    "cmd-7": "space-home.select-7",
+    "cmd-8": "space-home.select-8",
+    "cmd-9": "space-home.select-9"
   },
   "mod:files-edit": {
     "cmd-w": "files-edit.close",

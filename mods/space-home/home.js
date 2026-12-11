@@ -53,6 +53,14 @@ export class Home {
         const s = this.space();
         if (command === "claude") this.open(s, ["claude"], "Claude Code");
         if (command === "shell") this.open(s, null);
+        // Cmd-1…9 (keys.json, mod:space-home). Herdr's tab.select counts unsettled tabs, and
+        // showing Home unsettles it, so on Home Cmd-1 would pick Home itself: these count the
+        // space's other tabs, as Cmd-1…9 do from any of them.
+        const n = /^select-([1-9])$/.exec(command)?.[1];
+        if (n && s) {
+          const tab = contents(s, panes()).tabs.filter((t) => !t.settled)[Number(n) - 1];
+          if (tab) run("tab.select", { id: tab.id });
+        }
         cx.notify();
       }
     });
@@ -190,10 +198,12 @@ export class Home {
   }
 
   chatList(s, t) {
+    // Open: its terminal still runs Claude. The label outlives a Claude that crashed, was killed
+    // or wasn't brought back after a reboot, which leaves a bare shell there.
     const open = {};
     for (const k of terminals()) {
       const id = k.labels?.["claude.session"];
-      if (id && k.state === "live") open[id] = k.address;
+      if (id && k.state === "live" && k.program?.key === "claude") open[id] = k.address;
     }
     const list = this.chats ?? [];
     const head = h_flex().items_center().gap(8).px(10).text_size(11.5).font_semibold().text_color(t.dim)
