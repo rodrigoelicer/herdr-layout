@@ -20,20 +20,27 @@ export class FileEditor {
     // Find (Cmd-F): its field; `at` is the match shown (in the match list `atList`), `anchor`
     // where typing searches from. `textGen` counts the editor's text changes, for the match list.
     this.textGen = 0;
-    this.find = { open: false, typing: false, caseful: false, at: -1, atList: null, anchor: 0, list: null, preview: null };
+    // `seen`: the match shown has been selected while the editor had the keyboard (so drawn).
+    this.find = { open: false, typing: false, seen: false, caseful: false, at: -1, atList: null, anchor: 0, list: null, preview: null };
     this.findInput = InputState.new({ placeholder: "Find" });
     this.findInput.on("change", (_e, cx) => { this.findFrom(this.find.anchor); cx.notify(); });
-    this.findInput.on("submit", (e, cx) => { this.findStep(e.shift ? -1 : 1); cx.notify(); });
+    // Enter is files_edit_find_next below; this is in case that binding is ever missing.
+    this.findInput.on("submit", (e, cx) => { this.findKey(e.shift ? -1 : 1, true); cx.notify(); });
     this.findInput.on("focus", (_e, cx) => { this.find.typing = true; cx.notify(); });
     this.findInput.on("blur", (_e, cx) => { this.find.typing = false; cx.notify(); });
     // While the editor or the find field has the keyboard, gpui-base's own text bindings come
-    // first: Cmd-F is its search (which Herdr doesn't show, so the key did nothing) and Escape
-    // its own. These, scoped to this pane's key context, are deeper than both keys.json and
-    // gpui-base, so they win. Installing them again on each start is harmless.
+    // first: Cmd-F is its search (which Herdr doesn't show, so the key did nothing), Escape and
+    // Enter its own. These, scoped to this pane's key context, are deeper than both keys.json and
+    // gpui-base, so they win; each hands the key back when it isn't find's. Installing them
+    // again on each start is harmless.
     try {
       cx.bind_keys([
         { keystroke: "cmd-f", action: "files_edit_find", context: "FilesEditor > Input" },
         { keystroke: "escape", action: "files_edit_find_close", context: "FilesEditor > Input" },
+        { keystroke: "enter", action: "files_edit_find_next", context: "FilesEditor > Input" },
+        { keystroke: "shift-enter", action: "files_edit_find_prev", context: "FilesEditor > Input" },
+        { keystroke: "cmd-g", action: "files_edit_find_next_g", context: "FilesEditor > Input" },
+        { keystroke: "cmd-shift-g", action: "files_edit_find_prev_g", context: "FilesEditor > Input" },
       ]);
     } catch {}
     // localStorage is per props, so per pane: it remembers the file this pane switched to.
@@ -276,7 +283,7 @@ export class FileEditor {
   // Selects match `i`; the editor scrolls to it.
   findShow(i) {
     const list = this.matches(), f = this.find;
-    f.at = i; f.atList = list;
+    f.at = i; f.atList = list; f.seen = false;
     this.code.set_selected_range({ start: list.starts[i], end: list.starts[i] + list.len });
   }
 
@@ -304,12 +311,43 @@ export class FileEditor {
     f.anchor = list.starts[i];
   }
 
+  // Enter / Shift-Enter, and Cmd-G / Cmd-Shift-G, while the bar is open. The editor draws its
+  // selection only while it has the keyboard, so from the field they select a match and hand
+  // the editor the keyboard: Enter shows the match typing found if it isn't drawn yet, else
+  // the next one. In the editor they go on to the next or previous match; Enter only while the
+  // selection is still the match shown, else it's the editor's own (a new line). False: not
+  // find's, so the key carries on.
+  findKey(by, always) {
+    const f = this.find;
+    if (!f.open || !this.code || !this.findInput) return false;
+    const list = this.matches(), shown = f.atList === list && f.at >= 0;
+    if (f.typing) {
+      if (!list.starts.length) return true;
+      if (by > 0 && shown && !f.seen) this.findShow(f.at); else this.findStep(by);
+      this.code.focus();
+      f.seen = true;
+      return true;
+    }
+    if (!always && !(shown && this.isShown(list))) return false;
+    this.findStep(by);
+    f.seen = true;
+    return true;
+  }
+
+  // Whether the editor's selection is the match shown.
+  isShown(list) {
+    const f = this.find, r = this.code.selected_range(), s = list.starts[f.at];
+    return Math.min(r.start, r.end) === s && Math.max(r.start, r.end) === s + list.len;
+  }
+
   // Cmd-F: shows the find bar with the keyboard in its field. A selection on one line becomes the
   // query; what the field already holds is selected, so typing replaces it.
   openFind() {
     if (!this.code || !this.findInput) return;
     const f = this.find, r = this.code.selected_range(), start = Math.min(r.start, r.end), end = Math.max(r.start, r.end);
     f.anchor = start;
+    // Back from the editor on a match already drawn: Enter goes on to the next one.
+    const before = this.matches(), drawn = f.seen && f.atList === before && f.at >= 0 && this.isShown(before);
     const picked = end > start && end - start <= 200 ? this.code.value().slice(start, end) : "";
     if (picked && !picked.includes("\n") && picked !== this.findInput.value()) this.findInput.set_value(picked);
     f.open = true;
@@ -317,6 +355,7 @@ export class FileEditor {
     this.findInput.set_selected_range({ start: 0, end: query.length });
     this.findInput.focus();
     if (query) this.findFrom(start);
+    if (drawn && f.atList === before) f.seen = true;
   }
 
   // Esc or the ×: the bar goes and the editor takes the keyboard, with the match selected.
@@ -329,7 +368,7 @@ export class FileEditor {
   }
 
   // The line of the match shown, cut around the match, for the bar: the editor draws its
-  // selection only while it has the keyboard, and while the field has it this says which one.
+  // selection only while it has the keyboard, so while the field has it this says which one.
   findPreview(list) {
     const f = this.find;
     if (f.atList !== list || f.at < 0) return null;
@@ -346,16 +385,23 @@ export class FileEditor {
     return f.preview;
   }
 
+  findArrow(by) {
+    if (!this.code || !this.matches().starts.length) return;
+    this.findStep(by);
+    this.code.focus();
+    this.find.seen = true;
+  }
+
   findBar(t, font) {
     const f = this.find, query = this.findInput.value(), list = this.matches(), n = list.starts.length;
-    const shown = f.atList === list && f.at >= 0, preview = shown ? this.findPreview(list) : null;
+    const shown = f.atList === list && f.at >= 0, preview = shown && f.typing ? this.findPreview(list) : null;
     const total = `${thousands(n)}${list.more ? "+" : ""}`;
     const count = !query ? "" : !n ? "No results" : shown ? `${thousands(f.at + 1)} of ${total}` : `${total} ${n === 1 ? "match" : "matches"}`;
     const tool = (id, tip, child, action, on = false) => div().id(id).tooltip(tip).size(22).flex_none().flex().items_center().justify_center()
       .rounded(4).cursor_pointer().text_size(11).text_color(on ? t.foreground : t.muted).when(on, el => el.bg(t.selected))
       .hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { action(); if (this.find.open) this.findInput.focus(); cx.notify(); })
+      .on_click((_e, cx) => { action(); cx.notify(); })
       .child(child);
     return v_flex().id("file-find").flex_none().border_b(1).border_color(t.border).bg(t.chrome)
       .child(h_flex().h(34).px(12).gap(6).items_center()
@@ -365,10 +411,11 @@ export class FileEditor {
           .on_mouse_down("left", (_e, cx) => { if (!f.typing) this.findInput.focus(); cx.stop_propagation(); })
           .child(svg("mods/files-edit/search.svg").size(13).flex_none().text_color(t.dim))
           .child(Input.new(this.findInput).flex_1().h_full().text_size(12).text_color(t.foreground)))
-        .child(tool("file-find-case", f.caseful ? "Match case (on)" : "Match case", "Aa", () => { f.caseful = !f.caseful; this.findFrom(f.anchor); }, f.caseful))
+        .child(tool("file-find-case", f.caseful ? "Match case (on)" : "Match case", "Aa", () => { f.caseful = !f.caseful; this.findFrom(f.anchor); this.findInput.focus(); }, f.caseful))
         .child(div().flex_none().min_w(64).text_size(11).text_color(query && !n ? t.ansi1 : t.dim).child(count))
-        .child(tool("file-find-prev", "Previous match (Shift-Enter)", svg("mods/files-edit/chevron-up.svg").size(14).text_color(t.muted), () => this.findStep(-1)))
-        .child(tool("file-find-next", "Next match (Enter)", svg("mods/files-edit/chevron-down.svg").size(14).text_color(t.muted), () => this.findStep(1)))
+        // The arrows select in the editor and give it the keyboard, so the match is drawn there.
+        .child(tool("file-find-prev", "Previous match (Shift-Enter, Shift-Cmd-G)", svg("mods/files-edit/chevron-up.svg").size(14).text_color(t.muted), () => this.findArrow(-1)))
+        .child(tool("file-find-next", "Next match (Enter, Cmd-G)", svg("mods/files-edit/chevron-down.svg").size(14).text_color(t.muted), () => this.findArrow(1)))
         .child(tool("file-find-close", "Close (Esc)", div().text_size(14).child("×"), () => this.closeFind())))
       .when(Boolean(preview), el => el.child(h_flex().id("file-find-line").h(22).px(12).pb(4).gap(8).items_center().text_size(12)
         .font_family(font.font_family).text_color(t.muted)
@@ -423,6 +470,16 @@ export class FileEditor {
     this.show(this.full, this.root, this.on, cx);
   }
 
+  // A find key's handler. A key find doesn't take (or a failure) goes on to the editor or app.
+  findAction(by, always) {
+    return (_e, cx) => {
+      let mine = false;
+      try { mine = this.findKey(by, always); } catch { mine = false; }
+      if (!mine) return cx.propagate();
+      cx.notify();
+    };
+  }
+
   // Cmd-W / Cmd-Shift-W / Cmd-F while a files-edit copy has the keyboard (keys.json's
   // mod:files-edit) reach every shown copy: the one whose pane is focused answers. Closing asks
   // first when it has unsaved edits (they stay as a draft either way).
@@ -474,6 +531,10 @@ export class FileEditor {
       .on_action("files_edit_find", (_e, cx) => { this.openFind(); cx.notify(); })
       // Escape with the bar shut is the editor's own again.
       .on_action("files_edit_find_close", (_e, cx) => { if (!this.find.open) return cx.propagate(); this.closeFind(); cx.notify(); })
+      .on_action("files_edit_find_next", this.findAction(1, false))
+      .on_action("files_edit_find_prev", this.findAction(-1, false))
+      .on_action("files_edit_find_next_g", this.findAction(1, true))
+      .on_action("files_edit_find_prev_g", this.findAction(-1, true))
       .on_key_down((e, cx) => {
         const m = e.modifiers, cmd = (m.platform || m.control) && !m.alt;
         // Cmd-F reaches here only when no text field has the keyboard (else files_edit_find

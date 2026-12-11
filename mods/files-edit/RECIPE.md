@@ -74,9 +74,10 @@ the dot and the letter; the tooltip is the path. The result the keyboard is on h
   placeholder "Find"; it grows up to 420 px); a 22 px "Aa" toggle (tooltip "Match case", `selected`
   fill while on); the count at 11 px `dim`, at least 64 px wide: "3 of 12", "12 matches" (when
   none is picked yet), "10,000+" past the limit, or "No results" in `ansi1`; then 22 px buttons
-  with 14 px `chevron-up.svg` (tooltip "Previous match (Shift-Enter)") and `chevron-down.svg`
-  ("Next match (Enter)"), and "×" ("Close (Esc)"). Buttons: 4 px corners, `muted`, `hover` fill.
-  Under that row, while a match is picked, a 22 px line (4 px bottom padding) in the editor
+  with 14 px `chevron-up.svg` (tooltip "Previous match (Shift-Enter, Shift-Cmd-G)") and
+  `chevron-down.svg` ("Next match (Enter, Cmd-G)"), and "×" ("Close (Esc)"). Buttons: 4 px
+  corners, `muted`, `hover` fill. Under that row, while a match is picked and the field has the
+  keyboard, a 22 px line (4 px bottom padding) in the editor
   font at 12 px, `muted`: the match's line number in `dim`, then its line, cut to 48 characters
   before the match ("…" in front) with leading spaces dropped, the match on `accent` at alpha
   `4d` in `foreground`, and the rest truncated.
@@ -151,11 +152,15 @@ keyboard in its field; read-only files too. A selection on one line (200 charact
 becomes the query; what the field holds is selected, so typing replaces it, and Cmd-F again
 selects it again. Typing picks the first match at or after where the cursor was, wrapping, and
 the editor selects it and scrolls it into view. The search is plain text, ignoring case until
-"Aa" is on. Enter goes to the next match, Shift-Enter to the previous, wrapping; the buttons
-too. Herdr's editor draws its selection only while it has the keyboard, so while the field has
-it the bar's second line shows which match it is. Esc (in the field or in the editor) or the
-"×" closes the bar and gives the editor the keyboard, the match selected. After an edit,
-Enter and Shift-Enter go from the cursor. The bar stays open when the pane switches files. At
+"Aa" is on. Herdr's editor draws its selection only while it has the keyboard, so while the
+field has it the bar's second line shows which match it is. Enter hands the editor the
+keyboard with that match selected (drawn in the line itself); from there Enter and Shift-Enter
+go to the next and previous match, wrapping, as long as the selection is still the match shown
+(once it isn't, Enter is a new line again). Cmd-G and Shift-Cmd-G do the same from the field or
+the editor, and so do the arrow buttons. Enter in the field after a match is already drawn, or
+Shift-Enter, goes on to the next or previous one. Cmd-F goes back to the field to type. Esc (in
+the field or in the editor) or the "×" closes the bar and gives the editor the keyboard, the
+match selected. After an edit, the keys go from the cursor. The bar stays open when the pane switches files. At
 most 10,000 matches are counted.
 
 **Following the disk.** An open file with no edits follows the disk at once (a watch on its
@@ -301,9 +306,12 @@ Windows only, PowerShell's `Get-ChildItem` to list a folder.
 ```
 
 While the editor or the find field has the keyboard, keys.json never sees Cmd-F: gpui-base's
-text bindings come first. So the editor installs its own with `cx.bind_keys` (`cmd-f` →
-`files_edit_find`, `escape` → `files_edit_find_close`, both in context `FilesEditor > Input`)
-and answers them with `on_action` on its root (`key_context("FilesEditor")`). It also takes
+text bindings come first. So the editor installs its own with `cx.bind_keys`, all in context
+`FilesEditor > Input`: `cmd-f` → `files_edit_find`, `escape` → `files_edit_find_close`,
+`enter` / `shift-enter` → `files_edit_find_next` / `_prev`, and `cmd-g` / `cmd-shift-g` →
+`files_edit_find_next_g` / `_prev_g`. It answers them with `on_action` on its root
+(`key_context("FilesEditor")`), and hands a key that isn't find's back with `cx.propagate()`, so
+the next binding (gpui-base's Enter or Escape, the layout's Cmd-G) gets it. It also takes
 Cmd-F and Ctrl-F in `on_key_down`. Opening the bar twice changes nothing.
 
 **Works with.** `rail` (opens the drawer on `drawer-files`; command `rail.files`),
@@ -342,8 +350,9 @@ Cmd-F and Ctrl-F in `on_key_down`. Opening the bar twice changes nothing.
 - Inside any `Input` (the editor too), gpui-base binds Cmd-F to its own search, which Herdr
   doesn't show, and Escape to its own. Key bindings run before `on_key_down`, and the deepest
   context wins, so a keys.json entry or a key handler never gets those keys there; only a
-  binding scoped under the editor's own context does. Escape with the bar shut is passed on
-  (`cx.propagate()`).
+  binding scoped under the editor's own context does. Escape and Cmd-G with the bar shut, and
+  Enter unless the selection is the match shown, are passed on (`cx.propagate()`); a handler
+  that throws passes its key on too, so Enter can't stop typing new lines.
 - Find's offsets come from a regular expression over `value()` (the query escaped, `gi` or `g`),
   not from `toLowerCase()`, which can change a text's length and shift every offset after it.
 - Reveal in Finder, and the drop script's `cp`, `rm` and `mv`, assume macOS. A folder on
@@ -379,6 +388,8 @@ Cmd-F and Ctrl-F in `on_key_down`. Opening the bar twice changes nothing.
 - A right-click on a row and Reveal in Finder shows the file in Finder.
 - In an editor, Cmd-F shows the find bar; typing `needle` selects the first one after the
   cursor and scrolls to it, the count reads "1 of N" and the bar's second line shows its line.
-  Enter and Shift-Enter go through the rest, wrapping; with "Aa" on, `NEEDLE` finds only that
-  case. Esc closes the bar with the match selected in the editor.
+  Enter selects it in the editor, drawn in its line, and the second line goes; Enter and
+  Shift-Enter then go through the rest, wrapping. Clicking elsewhere in the text, then Enter,
+  types a new line. With "Aa" on, `NEEDLE` finds only that case. Esc closes the bar with the
+  match selected in the editor.
 - File tabs and the Git Changes list show the same icons as the tree.
