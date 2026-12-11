@@ -86,7 +86,8 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
   when moving up); releasing moves it there (`space.move`). The header's plus makes a space
   (`space.new`), a machine header's plus makes one on that machine. A new space on this computer
   starts at home (`folder: home()`), not in the focused terminal's folder as Herdr's would; on
-  another machine Herdr's default stays. Cmd-N makes one the same way, on the focused space's machine.
+  another machine Herdr's default stays. Cmd-N makes one the same way, on the focused space's machine,
+  also while Cmd-B has the sidebar hidden.
 - **Folding a space.** Its chevron (tooltip "Hide its agents" / "Show its agents") folds its
   agents away. Folded, it shows how many agents the space has and, unless they are all idle,
   the most urgent state among them and their sub-agents (blocked > done > working > idle), as
@@ -143,6 +144,9 @@ holds `brand` (shipped `workspace-chrome`, 46px, `window_drag: true`), the colum
 `sidebar-lists` with one block, `spaces`, `{ "mod": "spaces-tree" }`, `size: {weight: 1}`,
 `min` 90, no props, then the `mcp` (120px), `claude-usage` (74px) and `workspace-chrome`
 `{footer: true}` (69px) blocks. There is no separate agents block: this list is both.
+A second copy, `status-spaces-keys` `{ "mod": "spaces-tree", "props": { "view": "keys" } }`, 0px
+in the `status` row, only takes Cmd-N: a `<mod>.<command>` reaches only copies on screen, and the
+sidebar copy isn't while Cmd-B hides it. It draws nothing and starts none of the list's work.
 
 **Files**
 - `mod.json`: `{"place": "none", "title": "Spaces", "cloned_from": {"name": "spaces", "version": "0.1.18"}}`.
@@ -179,7 +183,7 @@ table (`program.icon`: `svg()` tinted when `tint`, else `image()`).
 
 **Keys** (`keys.json`, global): `cmd-]` `agent.next`, `cmd-[` `agent.prev`, `ctrl-1`…`ctrl-9`
 `space.select:<n>`, `cmd-alt-]` / `cmd-alt-[` `space.next` / `space.prev`, `cmd-b` `layout.toggle:sidebar`;
-`cmd-n` is `spaces-tree.new` under `layout:main-graph` (a new space at home, through this mod),
+`cmd-n` is `spaces-tree.new` under `layout:main-graph` (a new space at home, through the `keys` copy),
 and `space.new` in `global` for other layouts. The mod itself binds nothing.
 
 **The Claude Code half: `claude-mods/background-agents`.** Sub-agents run inside the `claude`

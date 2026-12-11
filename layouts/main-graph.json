@@ -328,6 +328,19 @@
               }
             },
             {
+              "id": "status-spaces-keys",
+              "type": "block",
+              "content": {
+                "mod": "spaces-tree",
+                "props": {
+                  "view": "keys"
+                }
+              },
+              "size": {
+                "px": 0
+              }
+            },
+            {
               "id": "status-docker",
               "type": "block",
               "content": {

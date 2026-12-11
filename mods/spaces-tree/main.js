@@ -8,7 +8,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, home, focused, nextCommand, checking } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, home, focused, nextCommand, checking, props } from "herdr";
 import { AgentTree, status, SPACE_LINE, WORKTREE_LINE } from "./agents.js";
 
 function find(node, id) {
@@ -98,8 +98,14 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
-    // Cmd-N (keys.json, layout:main-graph) comes here as "new".
-    if (!checking()) cx.spawn(async () => { for (;;) if ((await nextCommand()) === "new") newSpace(focusedMachine()); });
+    // Cmd-N (keys.json, layout:main-graph) comes as "new" to the copy with props {view: "keys"},
+    // 0 px in the status bar: a mod command reaches only copies on screen, and Cmd-B hides the
+    // sidebar. That copy does nothing else.
+    this.keys = props()?.view === "keys";
+    if (this.keys) {
+      if (!checking()) cx.spawn(async () => { for (;;) if ((await nextCommand()) === "new") newSpace(focusedMachine()); });
+      return;
+    }
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
@@ -628,6 +634,7 @@ export default class Spaces extends View {
   }
 
   render() {
+    if (this.keys) return div();
     const t = theme();
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
