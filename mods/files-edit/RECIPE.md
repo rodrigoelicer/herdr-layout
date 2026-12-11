@@ -143,7 +143,10 @@ meanwhile, the conflict bar shows instead.
 `.files-edit-drafts.json` in Herdr's home folder. Closing the pane, switching it to another
 file, quitting or a reload keeps them; opening the file again brings them back, with the
 conflict bar if the file changed since. Two editors on one file don't fight: the one showing
-the draft owns it, and the other one shows the disk until the first closes, then takes it up.
+the draft owns it, and the other one is read-only (the "Read-only" chip, tooltip "Being edited in
+another pane: …") and shows the disk until the first saves or closes, then takes it up. Edited
+in both, each pane's edits would overwrite the other's draft, and only the one closed last
+would be kept.
 A file with a draft that is gone from disk (an agent deleted or renamed it) still opens, from the
 draft, on the gone bar, and Save makes the file again (written only if nothing is there yet); if a
 file appears at that path meanwhile, the draft opens on the conflict bar instead.

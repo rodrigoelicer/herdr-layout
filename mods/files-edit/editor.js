@@ -79,8 +79,15 @@ export class FileEditor {
 
   // Once a second: edits since the last go to the drafts (and so to disk). A clean pane takes
   // up a draft of its file that no open editor shows, e.g. another pane on it just closed.
-  snapshot() {
+  // While another open editor holds the file's draft (it has unsaved edits), this one is
+  // read-only (`lent`), following the disk: edits in both would each overwrite the other's draft,
+  // and only the pane closed last would be kept.
+  snapshot(cx) {
     if (!this.code || !this.full || this.locked || this.saving) return;
+    const held = state.drafts.get(this.full);
+    const lent = !this.dirty && Boolean(held && held.owner !== this.slot && this.heldElsewhere(held, this.full));
+    if (lent !== Boolean(this.lent)) { this.lent = lent; this.remake(); cx?.notify(); }
+    if (this.lent) return;
     if (this.edited) {
       this.edited = false;
       if (this.dirty) this.keepDraft(this.slot); else this.dropDraft();
@@ -103,7 +110,7 @@ export class FileEditor {
     this.stash();
     this.code?.release();
     const gen = this.gen = (this.gen ?? 0) + 1;
-    Object.assign(this, { code: null, full, root, on, fileError: null, dirty: false, locked: null, conflict: false, gone: false, note: null, edited: false });
+    Object.assign(this, { code: null, full, root, on, fileError: null, dirty: false, locked: null, lent: false, conflict: false, gone: false, note: null, edited: false });
     this.publish();
     try { localStorage.setItem("open", JSON.stringify({ file: full, root, on, n: this.n })); } catch { /* not remembered */ }
     this.watch(cx);
@@ -122,6 +129,8 @@ export class FileEditor {
         const name = baseName(full), ext = name.includes(".") ? name.split(".").pop() : "txt";
         // A read-only file leaves its draft where it is.
         const locked = lockedBy(text, on), draft = locked ? null : orphan ?? this.claimDraft(full);
+        const held = state.drafts.get(full);
+        this.lent = !locked && !draft && Boolean(held) && this.heldElsewhere(held, full);
         // base: the file as last read or saved, what a save expects to still find on disk (null:
         // no file there). A draft read back from disk knows only its base's hash: a file changed
         // since is a conflict.
@@ -141,7 +150,7 @@ export class FileEditor {
 
   // The editor state for the open file, coloured or plain as `this.colored` says.
   makeCode(value) {
-    const t = theme(), locked = Boolean(this.locked);
+    const t = theme(), locked = Boolean(this.locked || this.lent);
     const code = EditorState.new({ language: this.colored ? LANG[this.ext] ?? this.ext : "text", readonly: locked, ...this.indent, value,
       syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
     if (!locked) code.on("change", (_e, cx) => {
@@ -154,15 +163,21 @@ export class FileEditor {
 
   // Swaps a large file between plain and coloured, keeping its text and selection (not its undo history).
   toggleColors(cx) {
-    const old = this.code;
-    if (!old) return;
+    if (!this.code) return;
     this.colored = !this.colored;
     if (this.colored) state.colored.add(this.full); else state.colored.delete(this.full);
+    this.remake();
+    cx.notify();
+  }
+
+  // A new editor state for the same text and selection: colours or `lent` changed.
+  remake() {
+    const old = this.code;
+    if (!old) return;
     const value = old.value(), range = old.selected_range();
     this.code = this.makeCode(value);
     this.code.set_selected_range(range);
     old.release();
-    cx.notify();
   }
 
   // A local file's folder is watched, so an agent's change shows at once.
@@ -185,7 +200,7 @@ export class FileEditor {
 
   // Checks the disk again when the window comes back, and now and then in case a watch was missed.
   poll(cx) {
-    this.snapshot();
+    this.snapshot(cx);
     saveDrafts();
     const active = window()?.active !== false, refocused = active && this.windowActive === false;
     this.windowActive = active;
@@ -220,7 +235,7 @@ export class FileEditor {
   // Writes the buffer if the file on disk is still `expected` (the base, unless overwriting;
   // null while it is gone from disk, which makes it again).
   save(cx, expected = this.gone ? null : this.base) {
-    if (!this.code || this.locked || this.saving || (!this.dirty && !this.conflict && !this.gone)) return;
+    if (!this.code || this.locked || this.lent || this.saving || (!this.dirty && !this.conflict && !this.gone)) return;
     const code = this.code, full = this.full, text = this.toDisk(code.value());
     this.saving = true; this.note = null;
     cx.spawn(async cx => {
@@ -299,7 +314,7 @@ export class FileEditor {
     const button = (id, label, solid, action) => div().id(id).h(24).px(10).flex_none().flex().items_center().rounded(6).text_size(12).cursor_pointer()
       .bg(solid ? t.solid : t.raised).text_color(solid ? t.solid_foreground : t.foreground).hover(s => s.opacity(0.88))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => action(cx)).child(label);
-    const editing = Boolean(this.code && !this.locked);
+    const editing = Boolean(this.code && !this.locked && !this.lent);
     const full = this.full ?? "", root = this.root;
     const rel = root && full.startsWith(root + "/") ? full.slice(root.length + 1) : full;
     const cut = rel.lastIndexOf("/"), dir = cut >= 0 ? rel.slice(0, cut + 1) : "", name = rel.slice(cut + 1);
@@ -320,7 +335,8 @@ export class FileEditor {
             : "Large file: shown without colours so typing stays fast. Click to colour it (typing will lag).")
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.toggleColors(cx))
           .child(this.colored ? "Colours on" : "Plain text")))
-        .when(Boolean(this.code && this.locked), el => el.child(div().id("file-locked").tooltip(this.locked).flex_none().px(6).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child("Read-only")))
+        .when(Boolean(this.code && (this.locked || this.lent)), el => el.child(div().id("file-locked")
+          .tooltip(this.locked || "Being edited in another pane: this one follows the file on disk until that one saves or closes, then takes its edits.").flex_none().px(6).py(1).rounded(4).border_1().border_color(t.border).text_size(10).text_color(t.muted).child("Read-only")))
         .when(editing && this.dirty && !this.conflict, el => el
           .child(button("file-revert", "Revert", false, cx => this.revert(cx)))
           .child(button("file-save", this.saving ? "Saving…" : "Save", true, cx => this.save(cx)))))
