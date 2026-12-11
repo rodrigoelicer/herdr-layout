@@ -14,13 +14,23 @@ const steps = atom({ plugin: 'reply-contrast', key: 'steps' } as const, [] as St
 
 const collapse = (s: string) => s.replace(/\s+/g, ' ').trim()
 
-/** Newest step first, so a short block ("Done.") takes the kind of its own step. */
+/**
+ * The step a block belongs to: one whose text is the block's (a step of one short block), else
+ * one that starts with it, else one that holds it, newest first within each. A short final
+ * answer ("Done.") stays its own step's when a later step that called a tool happens to hold
+ * the same words ("Done. Now running the tests…"), as it does when the transcript redraws.
+ */
 const kindOf = (text: string, known: readonly StepText[]) => {
   const probe = collapse(text).slice(0, PROBE)
   if (probe === '') {
     return undefined
   }
-  return [...known].reverse().find(step => step.text.includes(probe))?.kind
+  const newest = [...known].reverse()
+  return (
+    newest.find(step => step.text === probe) ??
+    newest.find(step => step.text.startsWith(probe)) ??
+    newest.find(step => step.text.includes(probe))
+  )?.kind
 }
 
 /**
@@ -55,23 +65,29 @@ const fromTranscript = (messages: readonly SessionMessage[]) => {
 /**
  * `$.state` lives as long as the process, so a resumed chat (`claude --resume`,
  * `/resume`) starts with no steps: its older blocks are read from the transcript,
- * once per session.
+ * once per session. `again`: `steps` kept only its last KEEP, so a block that misses both
+ * may be an older one of this process (redrawn when the window's width changes), which the
+ * transcript, read at the session's first block, didn't hold yet: it is read again, once
+ * REREAD_STEPS more steps have ended (a block still streaming misses too, and isn't worth it).
  */
-let history: { session: string; steps: Promise<readonly StepText[]> } | undefined
+const REREAD_STEPS = 20
+let ended = 0
+let history: { session: string; at: number; steps: Promise<readonly StepText[]> } | undefined
 
-const earlier = async ($: EngineInterface): Promise<readonly StepText[]> => {
+const earlier = async ($: EngineInterface, again = false): Promise<readonly StepText[]> => {
   const session = await $.session.id().catch(() => undefined)
   if (session === undefined) {
     return []
   }
-  if (history?.session !== session) {
+  const now = ended
+  if (history?.session !== session || (again && now - history.at >= REREAD_STEPS)) {
     const read = $.session.messages().then(fromTranscript, () => {
       if (history?.steps === read) {
         history = undefined
       }
       return []
     })
-    history = { session, steps: read }
+    history = { session, at: now, steps: read }
   }
   return history.steps
 }
@@ -82,6 +98,7 @@ export const register: Register = on => {
     const r = yield* next(e)
     const text = collapse(r.answer)
     if (e.agentId === undefined && text !== '') {
+      ended++
       const step: StepText = { kind: r.toolUses.length === 0 ? 'final' : 'mid', text }
       await update($, steps, known => [...known, step].slice(-KEEP))
     }
@@ -94,7 +111,11 @@ export const register: Register = on => {
     if (e.surface !== 'terminal') {
       return next(e)
     }
-    const kind = kindOf(e.props.text, await read($, steps)) ?? kindOf(e.props.text, await earlier($))
+    const known = await read($, steps)
+    const kind =
+      kindOf(e.props.text, known) ??
+      kindOf(e.props.text, await earlier($)) ??
+      (known.length >= KEEP ? kindOf(e.props.text, await earlier($, true)) : undefined)
     if (kind === undefined) {
       return next(e)
     }

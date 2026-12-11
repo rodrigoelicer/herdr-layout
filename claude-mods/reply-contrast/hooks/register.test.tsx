@@ -88,3 +88,40 @@ test('a resumed chat dims text that shares its row with the tool call', async ($
   expect(await ui.find({ type: 'Markdown' })).toMatchObject({ props: { dimColor: true } })
   await ui.unmount()
 })
+
+// A short answer and a later step that called a tool after the same words: the block that is a
+// whole step keeps that step's frame (newest-first by "holds it" alone would dim it).
+test('a short final answer stays framed when a later step holds the same words', async ($, on) => {
+  const queue = [
+    { answer: 'Done.', toolUses: [], stopReason: 'end_turn' },
+    { answer: 'Done. Now running the tests.', toolUses: [read], stopReason: 'tool_use' },
+  ]
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, ...queue.shift() } as never
+  })
+  await run($)
+  const ui = await $.ui.mount({ ...MSG, props: { text: 'Done.', isFirstOfReply: true } })
+  expect(await ui.drawn()).toMatchObject({ type: 'Box', props: { borderStyle: 'round' } })
+  await ui.unmount()
+})
+
+// Past KEEP steps the oldest of this process are dropped: an old block (redrawn when the width
+// changes) is found in the transcript, read again since its first, nearly empty, read.
+test('an answer older than the steps kept is found by reading the transcript again', async ($, on) => {
+  const rows: unknown[] = []
+  transcript(on, 'long', rows)
+  on('turn.step', async function* (_, e) {
+    return { turnId: e.turnId, index: e.index, answer: `Step ${e.index}.`, toolUses: [read], stopReason: 'tool_use' } as never
+  })
+  const first = await $.ui.mount({ ...MSG, props: { text: 'Not ended yet.', isFirstOfReply: true } })
+  await first.unmount()
+  rows.push(prompt, { role: 'assistant', text: FINAL, toolUses: [] })
+  for (let index = 0; index < 401; index++) {
+    for await (const _ of $.turn.step({ turnId: 't', index, model: 'opus', messageCount: 1 })) {
+      // drain
+    }
+  }
+  const ui = await $.ui.mount({ ...MSG, props: { text: FINAL, isFirstOfReply: true } })
+  expect(await ui.drawn()).toMatchObject({ type: 'Box', props: { borderStyle: 'round' } })
+  await ui.unmount()
+})
