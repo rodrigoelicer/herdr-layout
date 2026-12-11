@@ -3,7 +3,6 @@
 Mods para [Herdr](https://herdr.dev) y Claude Code. Para agregar uno, pídele al agente de Herdr:
 "Agrega el mod `mods/<nombre>` de https://github.com/rodrigoelicer/herdr-layout"
 (o `claude-mods/<nombre>` para los de Claude Code).
-Los marcados con ⭐ son mis favoritos.
 
 ## Herdr
 
