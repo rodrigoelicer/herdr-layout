@@ -347,6 +347,9 @@ export class ChangesList {
   }
 
   // Runs git calls in order (paths as literal paths), then reads the repository again.
+  // Not for commit: git hands --literal-pathspecs to hooks as GIT_LITERAL_PATHSPECS=1, so a
+  // pre-commit hook's own `-- '*.py'` would match nothing and pass. Up to 10 minutes each
+  // (exec's limit; its default 30 s cut slow pre-commit hooks off).
   act(calls, failure, cx, after) {
     if (!this.root || this.busy || this.context?.key !== this.key() || !calls.length) return;
     const root = this.root, on = this.on, context = this.context;
@@ -354,7 +357,7 @@ export class ChangesList {
     cx.spawn(async (cx) => {
       try {
         for (const args of calls) {
-          const r = await exec("git", [...LITERAL, ...args], { cwd: root, on });
+          const r = await exec("git", [...(args[0] === "commit" ? [] : LITERAL), ...args], { cwd: root, on, timeout: 600000 });
           if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim());
         }
         if (this.current(context)) after?.();

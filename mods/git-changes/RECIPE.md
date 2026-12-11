@@ -217,8 +217,10 @@ Git Graph).
 - `diff --cached --numstat -z --no-renames` and `diff --numstat -z --no-renames`.
 - For the diff tab, `diff [--cached] --no-ext-diff --no-textconv --no-color -- <path>`.
 - Reads add `--no-optional-locks -c core.fsmonitor=false -c diff.autoRefreshIndex=false`.
-  Writes (`add`, `restore`, `rm --cached`, `clean`, `commit`) add `--literal-pathspecs` and
-  pass at most 200 paths per call.
+  Writes (`add`, `restore`, `rm --cached`, `clean`) add `--literal-pathspecs` and pass at most
+  200 paths per call; `commit` doesn't, since git hands it to hooks (below). Each write may take
+  up to 10 minutes (`exec`'s `timeout: 600000`; its default 30 s cut slow pre-commit hooks off
+  as "Commit failed").
 
 It reads untracked files to show them, and reaches no network.
 
@@ -238,7 +240,8 @@ It reads untracked files to show them, and reaches no network.
 - Reads must write nothing under `.git`: no index refresh, no lock, no fsmonitor cookie. The
   folder watch would see the write and start the next refresh, forever. Hence the read flags.
 - Paths go to git with `--literal-pathspecs`, so a file named `:x` or `*.js` is that file, not
-  a pattern.
+  a pattern. Never on `commit`: git passes it to hooks as `GIT_LITERAL_PATHSPECS=1`, and a
+  pre-commit hook's own `git diff --cached -- '*.py'` would then match nothing and pass.
 - Never unstage with a bare `git reset`: it ends a merge, cherry-pick or revert in progress,
   and a conflicted file loses its conflict.
 - Without `files-edit` running, rows have no file icon at all (there is no plain fallback).
