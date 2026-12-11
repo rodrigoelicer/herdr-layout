@@ -9,7 +9,7 @@
 #   claude.agentmodel.<agent id>=<the model it runs on>, once known
 # Sub-agents run inside the claude process, so Herdr has no other way to see them. A session
 # start (not a compaction, whose agents keep running) and a session end remove what a lost
-# SubagentStop left behind.
+# SubagentStop left behind, and so do the session's Stop and its next prompt (sweep_agents).
 # Prints nothing and always exits 0: exit 2 from Stop or SubagentStop would keep it going.
 [ -n "${HC_TERMINAL_ID:-}" ] || exit 0
 command -v hc >/dev/null 2>&1 || exit 0
@@ -46,6 +46,34 @@ label_model() {
   [ -n "$model" ] && hc label "$HC_TERMINAL_ID" "claude.model=$model" >/dev/null 2>&1
 }
 
+# Sub-agents still labelled whose SubagentStop never came. Esc ends a turn with neither Stop nor
+# SubagentStop, so its foreground agents stayed listed, spinning, until the session ended. Claude
+# writes each agent's meta file beside the session's transcript ("finished":true once it ends;
+# a background one's around its start, a foreground one's only at its end). Gone: a finished
+# one; at Stop ($1 = stop: the turn ended, so no foreground agent runs), any but a running
+# background one (one started under 30 s ago may have no meta file yet); at the next prompt
+# ($1 = prompt), one not known to run in the background whose transcript has been still for
+# 5 minutes.
+sweep_agents() {
+  dir="${transcript%.jsonl}/subagents" now=$(date +%s) gone=""
+  for pair in $(printf '%s' "$term" | plutil -extract labels json -o - - 2>/dev/null | tr ',{}' '\n\n\n' \
+    | sed -n -E 's/^ *"claude\.agent\.([A-Za-z0-9_-]+)": *"([0-9]*).*/\1:\2/p'); do
+    a=${pair%%:*} started=${pair#*:} meta="$dir/agent-${pair%%:*}.meta.json"
+    if grep -q '"finished":true' "$meta" 2>/dev/null; then gone="$gone $a"; continue; fi
+    grep -q '"requestShape":"background"' "$meta" 2>/dev/null && continue
+    if [ "$1" = stop ]; then
+      [ -f "$meta" ] || [ $((now - ${started:-0})) -ge 30 ] && gone="$gone $a"
+    else
+      last=$(stat -f %m "$dir/agent-$a.jsonl" 2>/dev/null || echo "${started:-0}")
+      [ $((now - last)) -ge 300 ] && gone="$gone $a"
+    fi
+  done
+  set --
+  for a in $gone; do set -- "$@" "claude.agent.$a=" "claude.agentdesc.$a=" "claude.agentmodel.$a="; done
+  [ $# -gt 0 ] && hc label "$HC_TERMINAL_ID" "$@" >/dev/null 2>&1
+  return 0
+}
+
 id=$(field agent_id | tr -cd 'A-Za-z0-9_-')
 case "$(field hook_event_name)" in
   SubagentStart)
@@ -75,7 +103,9 @@ case "$(field hook_event_name)" in
   SubagentStop)
     [ -n "$id" ] && hc label "$HC_TERMINAL_ID" "claude.agent.$id=" "claude.agentdesc.$id=" "claude.agentmodel.$id=" >/dev/null 2>&1 ;;
   Stop)
-    [ -z "$id" ] && label_model ;;
+    [ -z "$id" ] || exit 0
+    sweep_agents stop
+    label_model ;;
   PostModelSwitch)
     # The switch shows at once, not when the next answer ends.
     [ -z "$id" ] || exit 0
@@ -86,6 +116,7 @@ case "$(field hook_event_name)" in
     # prompt: read from the transcript, which Claude writes just after this hook, so it waits
     # detached. It never replaces a label Stop has written meanwhile.
     [ -z "$id" ] || exit 0
+    sweep_agents prompt
     printf '%s' "$term" | grep -q '"claude\.model"' && exit 0
     (
       tries=0

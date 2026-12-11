@@ -213,6 +213,13 @@ script reads the hook's JSON on stdin and:
   and up to 60s for the first answer's model in `subagents/agent-<id>.jsonl`; each is written
   only while `claude.agent.<id>` is still on the terminal;
 - `SubagentStop`: clears that sub-agent's three labels (`hc label <t> key=` clears a label);
+- `Stop` and `UserPromptSubmit` (the session's own) first clear sub-agents whose `SubagentStop`
+  never came: Esc ends a turn with neither `Stop` nor `SubagentStop`, so its foreground agents
+  stayed listed, spinning. From each agent's `subagents/agent-<id>.meta.json` beside the
+  transcript (`"finished":true` once it ends; a background agent's is written around its start, a
+  foreground one's only at its end): a finished one goes; at `Stop`, any but a running background
+  one (one started under 30 s ago with no meta file yet stays); at `UserPromptSubmit`, one not known
+  to run in the background whose `agent-<id>.jsonl` has been still for 5 minutes;
 - `Stop` (the session's own, no `agent_id`): labels the model from the last 300,000 bytes of
   the transcript, the last match of `"message":{"model":"…"` (an answer) or
   `"attachment":{"type":"model","identity":{"modelId":"…"` (a prompt);
