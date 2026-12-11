@@ -20,6 +20,10 @@ Nothing of its own on screen: its block is 0px wide in the status bar. What show
   single quotes), and the chat reopens there.
 - When it resumed any, a success toast: "Claude chats resumed", "2 chats picked up where they
   left off." ("1 chat picked up where it left off.").
+- A chat whose folder no longer exists (a deleted worktree) isn't resumed, nor started in another
+  folder: a warning toast, "1 Claude chat not resumed", "Its folder is gone (~/…): a deleted
+  worktree, say. `claude --resume` picks it up anywhere." Its `claude.shell` still moves to the
+  shell's pid, so it isn't tried again on every start, and the next chat doesn't wait for it.
 - From the palette, when there is nothing to do, an info toast titled "Resume Claude chats":
   "No chat to resume." (no terminal is labelled) or "No chat to resume: Claude is running
   wherever one was open."

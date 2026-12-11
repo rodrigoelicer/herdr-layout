@@ -12,7 +12,7 @@
 // The block is 0px in the status row: it has nothing to show. The palette's "Resume Claude
 // chats" also resumes a chat whose Claude died while its terminal lived on (a crash, a kill).
 import { View, div } from "gpui-kit";
-import { terminals, hc, exec, checking, notify, nextCommand } from "herdr";
+import { terminals, hc, exec, checking, notify, nextCommand, home } from "herdr";
 
 const POLL_MS = 3_000;
 // Starting several Claudes at once spikes CPU and memory, and a Claude that starts on a busy
@@ -53,7 +53,7 @@ export default class ResumeChats extends View {
       return;
     }
     state.busySince = Date.now();
-    const resumed = [];
+    const resumed = [], gone = [];
     try {
       for (const t of todo) {
         const key = keyOf(t), verdict = await this.check(t.address, manual);
@@ -65,7 +65,9 @@ export default class ResumeChats extends View {
         state.decided.add(key);
         if (typeof verdict === "string") continue;
         if (resumed.length) await settled(cx, resumed[resumed.length - 1]);
-        if (await resume(t.address, verdict)) resumed.push(t.address);
+        const done = await resume(t.address, verdict);
+        if (done === "gone") gone.push(verdict.cwd);
+        else if (done) resumed.push(t.address);
       }
     } finally {
       state.busySince = 0;
@@ -73,8 +75,12 @@ export default class ResumeChats extends View {
     if (resumed.length) {
       const n = resumed.length;
       notify({ title: "Claude chats resumed", body: `${n} chat${n === 1 ? "" : "s"} picked up where ${n === 1 ? "it" : "they"} left off.`, level: "success" });
-    } else if (manual) {
+    } else if (manual && !gone.length) {
       notify({ title: "Resume Claude chats", body: "No chat to resume: Claude is running wherever one was open.", level: "info" });
+    }
+    if (gone.length) {
+      const n = gone.length, list = [...new Set(gone)].map((f) => (f.startsWith(`${home()}/`) ? `~${f.slice(home().length)}` : f)).join(", ");
+      notify({ title: `${n} Claude chat${n === 1 ? "" : "s"} not resumed`, body: `${n === 1 ? "Its folder is" : "Their folders are"} gone (${list}): a deleted worktree, say. \`claude --resume\` picks ${n === 1 ? "it" : "them"} up anywhere.`, level: "warning" });
     }
   }
 
@@ -101,10 +107,14 @@ export default class ResumeChats extends View {
 }
 
 // Types the resume command into the terminal's shell. claude.shell moves to the shell's pid
-// first, so a resume that fails isn't tried again on every start.
+// first, so a resume that fails isn't tried again on every start. "gone" when the chat's folder
+// no longer exists (a deleted worktree): `cd` there would fail, and the chat isn't started in
+// another folder in its stead.
 async function resume(address, { pid, session, cwd, transcript }) {
   try {
+    const here = !cwd || (await exec("/bin/test", ["-d", cwd])).code === 0;
     await hc(["label", address, `claude.shell=${pid}`]);
+    if (!here) return "gone";
     const saved = !transcript || (await exec("/bin/test", ["-f", transcript])).code === 0;
     const command = `${cwd ? `cd ${quote(cwd)} && ` : ""}claude${saved ? ` --resume ${session}` : ""}`;
     return (await hc(["send", address, command])).code === 0;
