@@ -8,7 +8,8 @@
 #   remind.sh snooze ID WHEN
 #
 # WHEN is a local time, 2026-12-07T09:00 (or "2026-12-07 09:00"), a day alone (09:00 that day),
-# or a time with its offset (2026-12-07T09:00:00-03:00).
+# a time with its offset (2026-12-07T09:00:00-03:00), or from now: +45m, +2h, +3d. A day or time
+# that doesn't exist (2026-02-30, 25:00) or has passed is refused, with the time now.
 set -euo pipefail
 
 DIR="${HERDR_REMINDERS_DIR:-$HOME/.local/share/herdr-reminders}"
@@ -17,21 +18,40 @@ FILE="$DIR/reminders.json"
 die() { echo "remind.sh: $*" >&2; exit 1; }
 command -v jq >/dev/null || die "jq is missing (brew install jq)"
 
-# 2026-12-07T09:00:00-03:00, from any WHEN above.
+# 2026-12-07T09:00:00-03:00, from any WHEN above. BSD date rolls an impossible day or time over
+# (2026-02-30 is 2 March) without a word, so each part is checked first.
 when() {
   local v="${1/ /T}" t
+  if [[ "$v" =~ ^\+([0-9]+)([mhd])$ ]]; then
+    local unit; case "${BASH_REMATCH[2]}" in m) unit=M ;; h) unit=H ;; d) unit=d ;; esac
+    t=$(date -v"+${BASH_REMATCH[1]}${unit}" "+%Y-%m-%dT%H:%M:00%z")
+    echo "${t:0:22}:${t:22}"; return
+  fi
   [[ "$v" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && v="${v}T09:00"
   [[ "$v" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$ ]] && v="${v}:00"
+  if [[ "$v" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2}) ]]; then
+    [ "$(date -j -f "%Y-%m-%d" "${BASH_REMATCH[1]}" "+%Y-%m-%d" 2>/dev/null)" = "${BASH_REMATCH[1]}" ] \
+      && [ "$((10#${BASH_REMATCH[2]}))" -le 23 ] && [ "$((10#${BASH_REMATCH[3]}))" -le 59 ] && [ "$((10#${BASH_REMATCH[4]}))" -le 59 ] \
+      || die "no such day or time: $1"
+  fi
   if [[ "$v" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(Z|[+-][0-9]{2}:?[0-9]{2})$ ]]; then
     local off="${BASH_REMATCH[2]}"
     [ "$off" = Z ] && off="+0000"
     t=$(date -j -f "%Y-%m-%dT%H:%M:%S%z" "${BASH_REMATCH[1]}${off/:/}" "+%Y-%m-%dT%H:%M:%S%z" 2>/dev/null) || die "not a time: $1"
   elif [[ "$v" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$ ]]; then
     t=$(date -j -f "%Y-%m-%dT%H:%M:%S" "$v" "+%Y-%m-%dT%H:%M:%S%z" 2>/dev/null) || die "not a time: $1"
+    # A local time skipped when the clocks go forward comes back as another one.
+    [ "${t:0:19}" = "$v" ] || die "no such time here (the clocks change then): $1"
   else
-    die "not a time: $1 (use 2026-12-07T09:00)"
+    die "not a time: $1 (use 2026-12-07T09:00, or +2h)"
   fi
   echo "${t:0:22}:${t:22}"
+}
+
+# Refuses a WHEN (as when() prints it) more than a minute ago.
+future() {
+  local at; at=$(date -j -f "%Y-%m-%dT%H:%M:%S%z" "${1:0:22}${1:23}" "+%s")
+  [ "$at" -ge "$(($(date +%s) - 60))" ] || die "$1 has passed (it is $(date "+%a %Y-%m-%d %H:%M") now)"
 }
 
 now() { local t; t=$(date "+%Y-%m-%dT%H:%M:%S%z"); echo "${t:0:22}:${t:22}"; }
@@ -64,6 +84,7 @@ case "$cmd" in
     done
     [ -n "$title" ] || die "--title is required"
     [ -n "$due" ] || die "--due is required"
+    future "$due"
     if [ -n "$folder" ]; then [ -d "$folder" ] || die "no such folder: $folder"; folder=$(cd "$folder" && pwd); fi
     id="r-$(date +%Y%m%d-%H%M%S)-$RANDOM"
     edit --arg id "$id" --arg title "$title" --arg due "$due" --arg folder "$folder" --arg prompt "$prompt" \
@@ -91,7 +112,7 @@ case "$cmd" in
     ;;
   snooze)
     [ -n "${1:-}" ] && [ -n "${2:-}" ] || die "snooze takes an id and a time"; exists "$1"
-    due=$(when "$2")
+    due=$(when "$2"); future "$due"
     edit --arg id "$1" --arg due "$due" '.reminders |= map(if .id == $id then .due = $due | .status = "pending" | del(.done_at) else . end)'
     echo "Snoozed $1 to $due"
     ;;

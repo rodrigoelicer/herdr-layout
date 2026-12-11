@@ -13,9 +13,13 @@ Change them only through `remind.sh`, in this skill's folder.
 
 ## Adding one
 
-1. **Work out when.** Turn what the person said into a local date and time, using today's date
-   from your context. If they gave only a day, use 09:00. If the day is unclear ("soon", "after
-   the deploy"), ask. Check the weekday: "Monday the 7th" must really be a Monday.
+1. **Work out when.** Your context has today's date but not the time: run
+   `date '+%a %Y-%m-%d %H:%M %Z'` first. Turn what the person said into a local date and time
+   from that. If they gave only a day, use 09:00. For "in 2 hours" or "in 30 minutes", pass
+   `+2h` or `+30m` (`+3d` for days, same time). If the day is unclear ("soon", "after the
+   deploy"), ask. Check the weekday: "Monday the 7th" must really be a Monday. The script refuses
+   a day or time that doesn't exist (2026-02-30, 25:00) and one that has passed, and says the
+   time now: work the time out again, don't force it.
 2. **Write the parts.** Use the person's language for all of them.
    - `--title`: one short line saying what to do, enough to recognise it in a list.
    - `--folder`: where the work happens. Use the current project's top folder
@@ -42,6 +46,6 @@ opens again.
 
 - `remind.sh list` shows the pending ones; `remind.sh list --all` includes the done ones.
 - `remind.sh done ID` closes one. `remind.sh remove ID` deletes it.
-- `remind.sh snooze ID 2026-12-08T09:00` moves one to a new time.
+- `remind.sh snooze ID 2026-12-08T09:00` (or `+1h`) moves one to a new time.
 
 The person can do the same from the panel (Done, Change time, Snooze from an hour before it's due, and Remove on a done one).

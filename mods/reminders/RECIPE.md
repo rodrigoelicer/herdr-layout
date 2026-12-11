@@ -92,8 +92,11 @@ A second copy sits in the status bar at 0 px and draws nothing.
 - **The rail's bell** shows the number due in amber; its tooltip lists up to three titles.
 
 **Asking Claude Code** (the `remind` skill): "remind me on Monday to check the bill", "recuérdame
-el lunes…", "avísame el lunes…", or asking to see, close or move reminders. Claude works out the
-date and time (09:00 when only a day is given; it asks when the day is unclear), writes a short
+el lunes…", "avísame el lunes…", or asking to see, close or move reminders. Claude reads the
+clock (`date`: its context has the day, not the time) and works out the date and time (09:00 when
+only a day is given, `+2h` for "in 2 hours"; it asks when the day is unclear). `remind.sh` refuses
+a day or time that doesn't exist (BSD `date` would roll 2026-02-30 over to 2 March), a local time
+skipped by a clock change, and one that has passed, saying the time now. Claude writes a short
 title, takes the project's top folder (`git rev-parse --show-toplevel`, else the working
 folder), and writes a first message that makes sense in a new chat that remembers nothing: what to
 do and why, the facts it needs, what to report back, never passwords or tokens. It adds it and
