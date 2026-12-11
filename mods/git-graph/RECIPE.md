@@ -292,6 +292,9 @@ command `git-graph.find` exists to bind if you want it from anywhere.
 
 ## Watch out
 
+- `window` in `graph.js` is GPUI's, which draws the lanes (`window.paint_path`). Import herdr's
+  `window()` under another name (`window as appWindow`): imported as `window`, every row fails to
+  draw and the history is empty, while `herdr-app check` still passes (it draws no list rows).
 - A virtual list's rows can't hold handlers. The list reports only which row was clicked; the
   x of the press (kept from `on_mouse_down`, divided by the zoom) is matched to labels by their
   computed widths (`LABEL`: 6.6 per character, 5 padding, 13 icon, 6 gap) and to the details'
