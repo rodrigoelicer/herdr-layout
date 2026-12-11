@@ -96,6 +96,23 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
 - **Agents.** A click on an agent row focuses its pane (`pane.focus {pane}`), switching space
   and tab. Cmd-] and Cmd-[ (`agent.next`, `agent.prev`) go through the agents in the order the
   list shows them, spaces top to bottom.
+- **An agent's right-click menu** (also on the rail's agent cells; not on sub-agent rows), a
+  popup at the pointer styled like Herdr's menu (`popover`, 5 px padding, 31 px rows, a 14 px
+  `muted` icon, 12.8 px text, the hovered or keyboard row `selected`; Up, Down, Enter, Esc):
+  - **Mark as read**, for an agent whose turn ended and nobody has looked at yet ("done"), and
+    **Mark as unread** for one already looked at ("idle"), so it shows "done" again; not while
+    its tab is on screen, where looking at it marks it read at once. Herdr keeps what was looked
+    at on the terminal, for every Herdr client: the core counts finished turns (`turn` in `hc get
+    <t> --json`), and Herdr labels the terminal `herdr.seen=<turn>` once its last one was seen; a
+    smaller `herdr.seen` reads as done. So read writes `herdr.seen=<turn>` and unread
+    `herdr.seen=<turn - 1>` (`hc label`, through `exec` with `on` for another machine). Neither
+    shows for an agent with no finished turn (the core's state isn't "done").
+  - **Close chat** ("Close <program name>" for an agent other than Claude), after a line: closes
+    its tab (`tab.close {id, confirmed: true}`), or only its pane (`pane.close`) when other
+    terminals share the tab. While it is working or blocked, Herdr's `confirm` dialog asks first
+    (420 × 190): "Close <row's name>?", "It is still working: closing ends it mid-turn." (or "It
+    is waiting for you.") and, for Claude, "The chat is saved: its space's Home lists it to pick
+    up again."
 - **Sub-agents.** The chevron on an agent folds its sub-agents (tooltip "Hide its sub-agents" /
   "Show its sub-agents"); folded, it shows their count in the color of the most urgent one.
   This fold is not remembered. A click on a Claude sub-agent goes to its session's pane: the
@@ -158,7 +175,12 @@ sidebar copy isn't while Cmd-B hides it. It draws nothing and starts none of the
   avatars and colors, the git tail and when to look again, drag to reorder, the rail.
 - `agents.js`: `AgentTree`, the agents under each space: reported and silent agents, sub-agents
   (terminals with that `parent`, and the Claude labels below), row names, durations, state
-  marks, model chips. It exports `status`, `SPACE_LINE` (16) and `WORKTREE_LINE` (36).
+  marks, model chips, the right-click that opens an agent's menu. It exports `status`,
+  `SPACE_LINE` (16) and `WORKTREE_LINE` (36).
+- `menu.js`: `AgentMenu`, an agent's right-click menu: this mod opened as a popup
+  (`openOverlay {mod: "spaces-tree", kind: "popup", at: "pointer", width: 210, height: 81}`) with
+  props `{menu: {terminal, pane, tab, name}}`; such a copy draws only the menu and starts none of
+  the list's work. It reads the agent with `hc get <t> --json` as it opens.
 
 **Herdr**: `spaces`, `machines`, `panes`, `agents`, `terminals`, `focused`, `knownAgents`,
 `setAgentOrder` (on every render), `run`, `openOverlay`, `exec`, `hc`, `theme`, `shared`,
@@ -166,8 +188,10 @@ sidebar copy isn't while Cmd-B hides it. It draws nothing and starts none of the
 `ScrollHandle` (`scroll_to_item` keeps the shown space in view). Commands: `space.select`,
 `space.move {id, index}`, `space.new {machine, folder?}`, `pane.focus {pane | terminal}`,
 `terminal.peek {terminal}`, `app.settings {section: "machines"}`. Overlays: the shipped
-`menu` (popup, 200 wide, at most 260 tall, props `{tab: "space", target: {id}}`) and the
-shipped `machine-add` (dialog, 560 wide).
+`menu` (popup, 200 wide, at most 260 tall, props `{tab: "space", target: {id}}`), the
+shipped `machine-add` (dialog, 560 wide), this mod's own agent menu (above) and the shipped
+`confirm` (dialog, props `{title, detail, command}`). The agent menu also runs `tab.close`,
+`pane.close`, and `hc get` / `hc label` on the agent's terminal.
 
 **Programs**: `git` in each place, at most 6 places at a time, two runs each:
 `rev-parse --path-format=absolute --show-toplevel` and `--git-common-dir`; then
@@ -180,9 +204,9 @@ machine ls --json`, and for Connect `hc machine rm <name> --json` and `hc machin
 **State**: shared `space.colors` (`{space id: color name}`); `localStorage` `agents.folded`,
 `machines.folded`, `machines.reconnecting`, and `changed` (each agent's last state and when).
 
-**Art**: none of its own. It draws the shipped `mods/workspace-chrome/` icons `plus.svg`,
-`branch.svg`, `spinner.svg`, `chevron-down.svg`, `chevron-right.svg`, `monitor.svg` and
-`server.svg`, the shipped `icons/agent.svg`, and each program's icon from Herdr's program
+**Art**: `circle-dot.svg` (Mark as unread; after Lucide, ISC). It draws the shipped
+`mods/workspace-chrome/` icons `plus.svg`, `branch.svg`, `spinner.svg`, `chevron-down.svg`,
+`chevron-right.svg`, `monitor.svg`, `server.svg`, `circle-check.svg` and `x.svg`, the shipped `icons/agent.svg`, and each program's icon from Herdr's program
 table (`program.icon`: `svg()` tinted when `tint`, else `image()`).
 
 **Keys** (`keys.json`, global): `cmd-]` `agent.next`, `cmd-[` `agent.prev`, `ctrl-1`…`ctrl-9`
@@ -288,4 +312,8 @@ mods loads each one):
 - The space chevron folds its agents and shows their count and worst state; the fold survives
   a restart. Cmd-] steps through agents in list order.
 - Dragging a space onto another moves it; right-click opens the space menu.
+- Right-click on an agent that finished out of sight: Mark as read turns its "Done" to idle; on
+  an idle one elsewhere, Mark as unread brings "Done" back (`hc get <t> --json` shows
+  `herdr.seen` one below `turn`). Close chat on an idle chat closes its tab at once; on a working
+  one it asks first.
 - Narrowing the sidebar below 160px shows the rail with numbers and agent cells.

@@ -6,7 +6,8 @@
 
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, focused, run, setAgentOrder, knownAgents } from "herdr";
+import { agents, terminals, focused, run, setAgentOrder, knownAgents, openOverlay } from "herdr";
+import { MENU } from "./menu.js";
 
 // Drops what an agent puts before its title: a status glyph or spinner and the separator
 // after it ("✦  Working", "⠋ - Thinking"), and Codex's blinking "[ ! ] " / "[ . ] " mark.
@@ -275,6 +276,12 @@ export class AgentTree {
     });
   }
 
+  // An agent's right-click menu (menu.js): Mark as unread or read, Close chat.
+  menu(a) {
+    openOverlay({ mod: "spaces-tree", kind: "popup", at: "pointer", width: MENU.width, height: MENU.height,
+      props: { menu: { terminal: a.address, pane: a.pane, tab: a.tab, name: this.names.get(a.address) ?? "" } } });
+  }
+
   // The fold chevron; folded, the count too, colored by the most urgent one.
   fold(t, a, subs) {
     const open = !this.folded.has(a.address);
@@ -321,6 +328,7 @@ export class AgentTree {
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(a); })
       .when(Boolean(a.silent), (el) => el.tooltip(SILENT))
       .child(line(t, kind, 30, 0))
       .when(Boolean(pic), (el) => el.child(div().flex_none().mr(8).child(pic)))
@@ -374,6 +382,7 @@ export class AgentTree {
       .when(a.focused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(a); })
       .tooltip(`${this.names.get(a.address) ?? ""}${a.silent ? " (not reporting its state)" : ""}`)
       .child(icon(a.program, 12, t.foreground) ?? div())
       .child(status(t, a, true)));

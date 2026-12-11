@@ -10,6 +10,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, home, focused, nextCommand, checking, props } from "herdr";
 import { AgentTree, status, SPACE_LINE, WORKTREE_LINE } from "./agents.js";
+import { AgentMenu } from "./menu.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -101,6 +102,8 @@ export default class Spaces extends View {
     // Cmd-N (keys.json, layout:main-graph) comes as "new" to the copy with props {view: "keys"},
     // 0 px in the status bar: a mod command reaches only copies on screen, and Cmd-B hides the
     // sidebar. That copy does nothing else.
+    // An agent's right-click menu (menu.js), opened as a popup of this mod.
+    if (props()?.menu) { this.agentMenu = new AgentMenu(cx); return; }
     this.keys = props()?.view === "keys";
     if (this.keys) {
       if (!checking()) cx.spawn(async () => { for (;;) if ((await nextCommand()) === "new") newSpace(focusedMachine()); });
@@ -637,6 +640,7 @@ export default class Spaces extends View {
   }
 
   render() {
+    if (this.agentMenu) return this.agentMenu.render();
     if (this.keys) return div();
     const t = theme();
     const collapsed = narrow();
