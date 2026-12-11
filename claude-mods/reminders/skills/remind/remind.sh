@@ -56,12 +56,33 @@ future() {
 
 now() { local t; t=$(date "+%Y-%m-%dT%H:%M:%S%z"); echo "${t:0:22}:${t:22}"; }
 
-# Runs jq over the file and replaces it whole, so the panel never reads half of it.
+# Two kinds of writer share the file: this script (two Claude sessions may run it at once) and
+# the Reminders panel (Done, Change time, Snooze), which writes only if the file is still what it
+# read. Scripts take turns through a lock folder (one left by a script that died is taken after
+# 30 s); each runs jq over the file as it is, and replaces it whole (so the panel never reads half
+# of it) only if nothing changed it meanwhile, else runs jq again.
+LOCK="$DIR/.lock"
+lock() {
+  local tries=0
+  until mkdir "$LOCK" 2>/dev/null; do
+    if [ $(($(date +%s) - $(stat -f %m "$LOCK" 2>/dev/null || date +%s))) -gt 30 ]; then rmdir "$LOCK" 2>/dev/null; continue; fi
+    tries=$((tries + 1)); [ "$tries" -lt 150 ] || die "another remind.sh is still writing (lock: $LOCK)"
+    sleep 0.1
+  done
+  trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+}
+
 edit() {
   mkdir -p "$DIR"
+  lock
   [ -s "$FILE" ] || echo '{"version":1,"reminders":[]}' >"$FILE"
-  local tmp; tmp=$(mktemp "$DIR/.reminders.XXXXXX")
-  if jq "$@" "$FILE" >"$tmp"; then mv "$tmp" "$FILE"; else rm -f "$tmp"; die "couldn't update $FILE"; fi
+  local tmp before tries=0; tmp=$(mktemp "$DIR/.reminders.XXXXXX")
+  while :; do
+    before=$(cksum <"$FILE")
+    jq "$@" "$FILE" >"$tmp" || { rm -f "$tmp"; die "couldn't update $FILE"; }
+    if [ "$(cksum <"$FILE")" = "$before" ]; then mv "$tmp" "$FILE"; return 0; fi
+    tries=$((tries + 1)); [ "$tries" -lt 5 ] || { rm -f "$tmp"; die "$FILE kept changing while writing; try again"; }
+  done
 }
 
 exists() { [ -s "$FILE" ] && jq -e --arg id "$1" 'any(.reminders[]; .id == $id)' "$FILE" >/dev/null || die "no reminder $1"; }

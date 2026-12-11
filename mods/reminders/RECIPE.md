@@ -178,7 +178,11 @@ subfolder, `shared` / `setShared` (`reminders.due`: `{count, titles (first 3), n
   - WHEN is `2026-12-07T09:00`, `2026-12-07 09:00`, a day alone (09:00 that day) or a time with
     its offset; it's stored with the Mac's offset, parsed with macOS's `date -j -f`.
   - It writes through a temporary file in the same folder and `mv`, so the panel never reads half
-    a file. With no command it prints its usage.
+    a file. Two scripts take turns through a lock folder, `.lock` beside the file (`mkdir`; one
+    left by a script that died is taken after 30 s), and each replaces the file only if its
+    `cksum` is what it was before jq ran (else runs jq again, five times at most), so neither
+    another Claude session's add nor the panel's Done, Change time or Snooze is lost. With no
+    command it prints its usage.
 
 **Setup the person does once:** point Claude Code at the plugin folder in the `env` block of
 `~/.claude/settings.json` (a folder of plugins loads each one):
