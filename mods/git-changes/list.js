@@ -460,6 +460,8 @@ export class ChangesList {
       .when(this.open === f.key, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
       .on_hover((on, cx) => { this.hovered = on ? f.key : this.hovered === f.key ? null : this.hovered; cx.notify(); })
       .on_click((_e, cx) => this.pick(f, cx))
+      // Dragged onto a terminal, its path is typed there (quoted, no Enter): into Claude's prompt.
+      .when(f.status !== "D" && Boolean(this.root), (e) => e.drag_paths([`${this.root}/${f.path}`], { on: this.on ?? null }))
       .child(div().w(12).flex_none().text_size(11).text_color(color).child(f.status))
       .when(Boolean(fileIcon), (e) => e.child(image(fileIcon).size(16).flex_none()))
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()

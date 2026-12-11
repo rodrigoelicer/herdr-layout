@@ -540,6 +540,8 @@ export class Tree {
         .tooltip(path)
         .on_click((e) => this.open(path, e.modifiers.platform || e.modifiers.control))
         .on_mouse_down("right", (_e, cx) => this.menu(full, cx))
+        // Dragged onto a terminal, its path is typed there (quoted, no Enter): into Claude's prompt.
+        .when(mark !== "D", el => el.drag_paths([full], { on: this.on ?? null }))
         .on_drop((e, cx) => this.dropped(e.paths, cut < 0 ? "" : path.slice(0, cut), cx))
         .child(icon ? image(icon).size(16).flex_none() : svg("mods/files-edit/file.svg").size(14).flex_none().text_color(t.muted))
         .child(div().min_w(0).truncate().child(name))
@@ -566,6 +568,8 @@ export class Tree {
         .hover(s => s.bg(t.hover))
         .on_click((e, cx) => entry.dir ? this.toggle(path, cx) : this.open(path, e.modifiers.platform || e.modifiers.control))
         .on_mouse_down("right", (_e, cx) => this.menu(full, cx))
+        // Dragged onto a terminal, its path is typed there (quoted, no Enter): into Claude's prompt.
+        .when(mark !== "D", el => el.drag_paths([full], { on: this.on ?? null }))
         // Onto a folder: into it. Onto a file: beside it.
         .on_drop((e, cx) => this.dropped(e.paths, entry.dir ? path : prefix, cx))
         .child(entry.dir ? svg(`mods/files-edit/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())

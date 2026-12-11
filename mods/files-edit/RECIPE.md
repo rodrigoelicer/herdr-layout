@@ -6,7 +6,9 @@ and Cursor show) and a git letter when it has changes. A click opens a file in a
 own; Cmd-click opens it in a pane beside the terminals. A search field above the tree finds
 any file in the folder by name or path. Edits are saved with Cmd-S, and unsaved edits are
 kept as drafts through closing the tab, quitting and reloads. Files dragged in from Finder are
-copied into the folder they land on, and a right-click offers Reveal in Finder.
+copied into the folder they land on, and a right-click offers Reveal in Finder. A file or
+folder dragged from the tree or the search onto a terminal has its path typed there, quoted and
+without Enter, as into Claude's prompt.
 
 ![Files Edit](preview.png)
 
@@ -159,6 +161,12 @@ name already there is left alone and a dialog asks (440 × 190): "Replace notes.
 already has an item named notes.md. Replacing can't be undone." Copying a folder into itself
 is refused with a warning toast. Dropping on a folder on another machine is refused: "Dropped
 files can only be copied into a folder on this Mac."
+
+**Dragging to a terminal.** Every row of the tree and of the search's results, except a file
+git lists as deleted, is a drag source (`.drag_paths([<full path>], { on: <its machine> })`):
+dropped on a terminal, Herdr types its quoted path there without Enter (a local file dropped on
+another machine's terminal is copied there first). A click still opens it; a drop anywhere
+else does nothing.
 
 **Right-click.** On a row, a result or the head, the menu opens for that file or folder. Up,
 Down and Enter pick, Esc closes. Reveal in Finder shows it selected in Finder, or a toast says

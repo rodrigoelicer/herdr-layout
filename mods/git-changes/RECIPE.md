@@ -110,7 +110,9 @@ are read once it shows again.
 **Hover and click.** On a file in Changes: Discard changes (Delete file for an untracked one;
 none on a conflict) and Stage (Mark resolved on a conflict). On a file in Staged: Unstage. On
 the Changes header: Discard all changes (when any file isn't conflicted) and Stage all
-changes. On the Staged header: Unstage all. A click on a file opens its diff.
+changes. On the Staged header: Unstage all. A click on a file opens its diff. A file dragged
+onto a terminal (not a deleted one) has its path typed there, quoted and without Enter, as into
+Claude's prompt (`.drag_paths([<repo>/<path>], { on: <its machine> })`).
 
 **Asking first.** Herdr's confirm dialog, 440 px wide, opens before:
 
