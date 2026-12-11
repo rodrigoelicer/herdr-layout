@@ -58,7 +58,9 @@ async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, 
 // A mod pane has no folder. One beside terminals reads its tab's terminal; a file tab (the
 // files-edit mod records each editor's pane and the folder its file was opened from in
 // shared "files-edit.slots") reads that folder; any other (a diff tab) reads the repo of the
-// space's last diff, else the folder last shown in this same space, else the space's folder.
+// space's last diff, else the folder last shown in this same space, else where the space is:
+// asleep (only its Home tab, mods/space-home), where its first terminal last was, else the
+// folder it was made in (since spaces-tree's Cmd-N, often home).
 // Never a folder from another space: Stage all, Commit and Discard all act on what this returns.
 function location(last) {
   const space = spaces().find((s) => s.active), f = focused(), all = panes();
@@ -76,7 +78,7 @@ function location(last) {
     }
     pane = terminal ?? null;
   }
-  return { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
+  return { cwd: pane?.cwd || f?.cwd || shared("space-home.spaces")?.[space?.id]?.place || space?.folder, on, space: space?.id };
 }
 
 // git answers with the nearest `.git` up the tree, so a stray one (left in the home or desktop

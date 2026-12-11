@@ -95,7 +95,9 @@ and the repository's name as a chip that drops the same list down (at most 260px
 **Which repository.** It follows the focused pane: a terminal's live folder (on its machine,
 for a remote space). A mod pane in a tab with a terminal uses that terminal; a file tab from
 the Files editor uses the folder the file was opened from; any other mod pane keeps the
-folder last shown in that space. A copy opened in a tab (Move to a tab) stays on its folder. The pane beside the terminals
+folder last shown in that space. A space asleep on its Home (`space-home`, no terminals) shows
+where its first terminal last was (shared `space-home.spaces[<id>].place`), not the folder it
+was made in. A copy opened in a tab (Move to a tab) stays on its folder. The pane beside the terminals
 follows the focused terminal of its own tab.
 Switching back to a folder seen recently shows it at once (eight are kept) while it reads
 again. Other spaces' folders are read ahead in the background.

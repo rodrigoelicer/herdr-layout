@@ -83,7 +83,9 @@ to bottom:
 pane without a terminal has the keyboard, it uses the first terminal in that tab. In a file
 tab (a `files-edit` editor alone in its tab) it uses the folder the file was opened from. In
 the diff tab it stays on the repository of that space's last diff, else on the folder it last
-showed in this space, else the space's folder. It never takes a folder from another space,
+showed in this space, else where the space is: for one asleep on its Home (`space-home`, no
+terminals), where its first terminal last was (shared `space-home.spaces[<id>].place`), else the
+space's folder, the one it was made in, which can be another project or home. It never takes a folder from another space,
 since Stage all, Discard all and Commit act on it. A space on another machine is read there.
 
 **Only a folder that is part of the repository.** Git answers with the nearest `.git` up the

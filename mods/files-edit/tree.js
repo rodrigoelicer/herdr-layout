@@ -6,7 +6,7 @@
 // Finder (menu.js).
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, watchFolder, theme, window, run, layout, openOverlay, notify } from "herdr";
+import { spaces, panes, focused, exec, watchFolder, theme, window, run, layout, openOverlay, notify, shared } from "herdr";
 import { state, baseName, slots, slotOfPane, recordSlot, requestOpen, takeAsk, loadDrafts, saveDrafts } from "./common.js";
 import { loadIcons, iconPath, isLight } from "./icons.js";
 import { LIST, index, matching } from "./search.js";
@@ -145,7 +145,8 @@ export class Tree {
 
   // A mod pane (an editor) has no folder: while one is focused the tree stays on the
   // terminal last focused in its tab; in a file tab, on the folder the file was opened from,
-  // else where it was.
+  // else where it was. With no terminal at all (a space asleep on its Home, mods/space-home),
+  // where its first terminal last was, else the folder the space was made in.
   location() {
     const space = spaces().find(s => s.active), f = focused(), all = panes();
     let pane = f?.pane ? all.find(p => p.pane === f.pane) : null;
@@ -160,7 +161,7 @@ export class Tree {
       pane = terminal ?? null;
     }
     const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-    this.here = { cwd: pane?.cwd || f?.cwd || space?.folder, on, space: space?.id };
+    this.here = { cwd: pane?.cwd || f?.cwd || shared("space-home.spaces")?.[space?.id]?.place || space?.folder, on, space: space?.id };
     return this.here;
   }
 

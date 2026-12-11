@@ -82,7 +82,9 @@ list (`git-changes`), from this mod's lookup.
 **Which folder.** The tree shows the focused terminal's folder. While an editor pane has the
 keyboard, it stays on the terminal last focused in that tab (or the tab's first terminal). In
 a file tab, which has no terminal, it shows the folder the file was opened from; failing that
-it stays where it was in that space. With nothing else, it shows the space's folder. A space
+it stays where it was in that space. With nothing else (a space asleep on its Home,
+`space-home`), it shows where the space's first terminal last was (shared
+`space-home.spaces[<id>].place`), else the space's folder, the one it was made in. A space
 on another machine is listed there. Each folder remembers which subfolders were open, until
 Herdr quits.
 

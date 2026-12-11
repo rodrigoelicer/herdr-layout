@@ -32,7 +32,8 @@ function paneFrame(node) {
 // A mod pane has no folder. One beside terminals reads its tab's terminal; a file tab reads the
 // folder its file was opened from (the files-edit mod records it in shared "files-edit.slots",
 // which git-changes reads too); any other (a diff tab) stays on the folder last shown in its
-// space. Falling through to the space's folder would show `~`, which isn't a repository.
+// space. Falling through to the space's folder would show `~`, which isn't a repository; a
+// space asleep on its Home (mods/space-home) reads where its first terminal last was.
 const lastIn = new Map();
 function location(folder) {
   if (folder) return { cwd: folder, on: null };
@@ -50,7 +51,7 @@ function location(folder) {
     }
     pane = terminal ?? null;
   }
-  const here = { cwd: pane?.cwd || f?.cwd || space?.folder, on };
+  const here = { cwd: pane?.cwd || f?.cwd || shared("space-home.spaces")?.[space?.id]?.place || space?.folder, on };
   if (space && pane?.cwd) lastIn.set(space.id, here);
   return here;
 }
