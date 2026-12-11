@@ -15,7 +15,7 @@
 // and its block is resized to fit the chips (0 px without any).
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { exec, readTextFile, appHome, home, theme, notify, nextCommand, checking, run, spaces, layout, shared, setShared, window } from "herdr";
+import { exec, readTextFile, appHome, home, theme, notify, nextCommand, checking, run, spaces, agents, layout, shared, setShared, window } from "herdr";
 
 const FILE = "projects.json", SPACES = "project.spaces", COPIED_MS = 2000, READ_EVERY = 10_000;
 // Its block in the status bar (layouts/main-graph.json).
@@ -106,12 +106,25 @@ export default class Project extends View {
     });
   }
 
+  // One task at a time per press: a second press within 2 s (a double-click, the palette
+  // entry run twice) does nothing, and while the task's agent from an earlier press still works
+  // or waits on you in this space, its tab is shown instead of a second run on your quota.
   runTask(cx) {
+    const now = Date.now();
+    if (now - (this.taskAt ?? 0) < 2000) return;
+    this.taskAt = now;
     cx.spawn(async () => {
       await this.read();
       const space = activeSpace(), task = this.projects[space]?.task;
       if (!task) {
         notify({ title: "Project task", body: `No task for ${space ?? "this space"}: add one to ${FILE} in ${appHome()}.`, level: "warning" });
+        return;
+      }
+      const spaceId = spaces().find((s) => s.active)?.id;
+      const running = agents().find((a) => a.space === spaceId && a.tab_name === task.name && (a.status === "working" || a.status === "blocked"));
+      if (running) {
+        run("tab.select", { id: running.tab });
+        notify({ title: `${task.name} is still running`, body: "Showing its tab. Press again once it has finished to start another.", level: "info", timeout: 4000 });
         return;
       }
       try {
@@ -127,7 +140,7 @@ export default class Project extends View {
       .text_color(color ?? t.muted).hover((s) => s.bg(t.hover).text_color(color ?? t.foreground))
       .active((s) => s.bg(t.border))
       .tooltip(tip).accessibility_label(tip)
-      .on_click((_e, cx) => action(cx))
+      .on_click((e, cx) => { if ((e.click_count ?? 1) <= 1) action(cx); }) // a double-click's second click does nothing
       .child(svg(`mods/project/${glyph}.svg`).size(12).flex_none())
       .child(div().child(label));
   }

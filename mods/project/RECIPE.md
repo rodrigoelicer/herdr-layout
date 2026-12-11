@@ -45,7 +45,10 @@ panel which compose project belongs to each space.
   a new tab in the shown space with `tab.new {name, folder, argv, task}`: the agent in
   `argv` starts in `dir` with `task` as its first message, in a tab named `name`. The new tab
   takes focus. In a space with no task: a warning toast "No task for <space>: …". If the tab
-  can't open, an error toast "<name> not started".
+  can't open, an error toast "<name> not started". One run per press: a double-click's second
+  click (`click_count` 2) and a second press within 2 s do nothing, and while an agent in a tab
+  named `name` in the shown space is working or blocked, that tab is shown instead, with an info
+  toast "<name> is still running".
 - **A broken file** (invalid JSON, or not an object at the top) shows a warning toast
   "Projects" with "projects.json: <reason>", once per distinct error. The projects last read
   stay.
