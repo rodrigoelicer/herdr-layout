@@ -105,8 +105,11 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
     at on the terminal, for every Herdr client: the core counts finished turns (`turn` in `hc get
     <t> --json`), and Herdr labels the terminal `herdr.seen=<turn>` once its last one was seen; a
     smaller `herdr.seen` reads as done. So read writes `herdr.seen=<turn>` and unread
-    `herdr.seen=<turn - 1>` (`hc label`, through `exec` with `on` for another machine). Neither
-    shows for an agent with no finished turn (the core's state isn't "done").
+    `herdr.seen=<turn - 1>` (`hc label`, through `exec` with `on` for another machine). Both go
+    by `turn` and `herdr.seen`, offered when the core's state is "done" or "idle" and `turn` is
+    above 0: a chat resumed after the core restarts (a reboot) reports "idle" though it keeps its
+    turns, and a smaller `herdr.seen` still shows it done. Neither shows for an agent with no
+    finished turn, or one working or waiting on you.
   - **Stop**, while it is working: presses its stop key (`hc interrupt <t> --timeout 3`, Esc for
     Claude), started before the popup closes.
   - **Rename**: `tab.rename {id: <its tab>}`; Herdr asks for the name, which the row then reads.
@@ -321,6 +324,6 @@ mods loads each one):
 - Dragging a space onto another moves it; right-click opens the space menu.
 - Right-click on an agent that finished out of sight: Mark as read turns its "Done" to idle; on
   an idle one elsewhere, Mark as unread brings "Done" back (`hc get <t> --json` shows
-  `herdr.seen` one below `turn`). Close chat on an idle chat closes its tab at once; on a working
-  one it asks first.
+  `herdr.seen` one below `turn`); also on a chat resumed after a restart, whose core state is
+  "idle". Close chat on an idle chat closes its tab at once; on a working one it asks first.
 - Narrowing the sidebar below 160px shows the rail with numbers and agent cells.

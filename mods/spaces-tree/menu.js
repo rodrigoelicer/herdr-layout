@@ -4,9 +4,11 @@
 // - Mark as unread / Mark as read. An agent whose turn ended shows "done" until someone looks at
 //   it, then "idle". Herdr keeps what was looked at on the terminal itself, in every Herdr client:
 //   the core counts each finished turn (`turn`), and Herdr labels the terminal herdr.seen=<turn>
-//   once its last one was seen. A herdr.seen below `turn` reads as done again. Offered only for an
-//   agent whose last turn ended (the core's state "done"). The chat on screen can be marked unread
-//   too: it stays so until it is entered again, which marks it read.
+//   once its last one was seen. A herdr.seen below `turn` reads as done again. Offered for an agent
+//   with a finished turn that isn't working or waiting on you: the core's state "done", or "idle"
+//   for a chat resumed after the core restarted (it reports idle then, though `turn` is kept). The
+//   chat on screen can be marked unread too: it stays so until it is entered again, which marks it
+//   read.
 // - Rename: its tab (`tab.rename`, Herdr asks for the name), which is what the row reads.
 // - Stop, while it works: presses its stop key (`hc interrupt`, Esc for Claude).
 // - Copy /resume command, for a Claude chat (its claude.session label, from
@@ -55,7 +57,7 @@ export class AgentMenu {
   items() {
     const m = props()?.menu ?? {}, a = agents().find((x) => x.address === m.terminal), c = this.core;
     const list = [];
-    if (c?.state === "done" && c.turn > 0) {
+    if ((c?.state === "done" || c?.state === "idle") && c.turn > 0) {
       if (c.seen < c.turn) list.push({ id: "read", label: "Mark as read", icon: "mods/workspace-chrome/circle-check.svg" });
       else list.push({ id: "unread", label: "Mark as unread", icon: "mods/spaces-tree/circle-dot.svg" });
     }
