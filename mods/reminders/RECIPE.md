@@ -84,7 +84,9 @@ A second copy sits in the status bar at 0 px and draws nothing.
   done", "… not reopened", "… not removed").
 - **Toasts** (the status-bar copy only): as each reminder falls due, a toast with its title and
   "Due now · my-app. Click to see it." (or "Was due Today 09:00 · …" when 5 minutes or more late),
-  staying 10 minutes. Three or more at once make one toast, "3 reminders due", with their titles.
+  staying 10 minutes, or until that reminder is done, snoozed, moved or removed (a toast for
+  several goes once none of them is due). The `toast-close` mod's × closes one at once. Three or
+  more at once make one toast, "3 reminders due", with their titles.
   One Glass sound per batch, none when Herdr's Settings > Play sounds is off. A click opens the
   drawer on Reminders. Each reminder gets its toast once per due time, so a snoozed one gets a
   new one later; one that fell due while Herdr was closed toasts when Herdr opens.
@@ -152,7 +154,8 @@ It writes 2-space JSON with a final newline.
 is in the folder), `exec("git", ["rev-parse", "--show-toplevel"], { cwd })` for a terminal in a
 subfolder, `shared` / `setShared` (`reminders.due`: `{count, titles (first 3), next: {title, at}
 | null}`, written only when it changes), `layout`, `props`, `checking`,
-`settings()?.sounds?.enabled`, `theme`. From `gpui-base`: `v_flex`, `h_flex`, `Scrollbar`,
+`settings()?.sounds?.enabled`, `theme`, `closeOverlay` (with the id `notify` returned, to take a
+toast down once its reminders aren't due). From `gpui-base`: `v_flex`, `h_flex`, `Scrollbar`,
 `InputState`, `Input`.
 
 **The Claude Code half**, a Claude Code plugin folder (here `claude-mods/reminders/`):
@@ -193,8 +196,8 @@ subfolder, `shared` / `setShared` (`reminders.due`: `{count, titles (first 3), n
 
 and have `jq` (in macOS since 15, or `brew install jq`).
 
-**Works with:** `rail` (opens the drawer on it, `rail.reminders`; shows the due count). No keys
-in `keys.json`.
+**Works with:** `rail` (opens the drawer on it, `rail.reminders`; shows the due count) and
+`toast-close` (the × on the toast). No keys in `keys.json`.
 
 ## Watch out
 
@@ -215,6 +218,8 @@ in `keys.json`.
   only, with trailing slashes trimmed. Don't match on a space's `folder` alone: a space keeps the
   folder it was made in after its terminals move elsewhere, so a space showing one project can
   hold another's folder, and that match opened a second space for a project already open.
+- The status copy keeps the ids of its toasts in memory only: a toast posted before the mod
+  reloaded (a saved file) or Herdr restarted isn't taken down when its reminder is done.
 - Herdr shows reminders only while it runs; nothing reaches macOS's own Notification Centre.
 - Limits: 20 done ones listed, 600 characters of the message shown, 3 titles in
   `reminders.due`, snooze from 60 minutes before.
@@ -234,5 +239,6 @@ in `keys.json`.
   in another folder, the tab goes in that space, not a new one.
 - Snooze → "1 hour" moves it to Later today; Change time with `8/12` and `930` saves 09:30 on 8
   December.
-- Done moves it under Done (n); Not done brings it back; Remove deletes it from the file.
+- Done moves it under Done (n) and its toast, if still up, goes at once (by the next 30 s
+  re-read at the latest); Not done brings it back; Remove deletes it from the file.
 - `remind.sh list --all` shows what the panel wrote.

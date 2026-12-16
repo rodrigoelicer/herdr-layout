@@ -5,6 +5,7 @@
     "version": "0.1.17"
   },
   "type": "row",
+  "toast": "toast-close",
   "children": [
     {
       "id": "sidebar",

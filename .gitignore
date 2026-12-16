@@ -36,6 +36,7 @@
 !/mods/space-home/
 !/mods/spaces-tree/
 !/mods/tabs-graph/
+!/mods/toast-close/
 
 # Claude Code mods, loaded through CLAUDE_CODE_PLUGIN_DIRS (README).
 !/claude-mods/

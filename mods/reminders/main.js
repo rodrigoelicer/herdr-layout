@@ -6,11 +6,11 @@
 // with that message), Done, Change time (a day and a time to type) and, from an hour before it's
 // due, Snooze. With props {view: "status"} it draws nothing: a zero-width
 // copy in the status bar that posts a toast with a sound when one falls due (or on start, for one
-// that fell due while Herdr was closed) and publishes "reminders.due" for the rail's button. Only
-// that copy does, so nothing fires twice.
+// that fell due while Herdr was closed), closes it once that reminder is done or moved, and
+// publishes "reminders.due" for the rail's button. Only that copy does, so nothing fires twice.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
-import { theme, notify, shared, setShared, checking, props, exec, settings, layout, run, spaces, panes, home, watchFolder, window } from "herdr";
+import { theme, notify, closeOverlay, shared, setShared, checking, props, exec, settings, layout, run, spaces, panes, home, watchFolder, window } from "herdr";
 import { DIR, load, update, groups, dueLabel, dateLabel, iso, SNOOZES, SNOOZE_FROM, dayField, timeField, nextHour, parseWhen } from "./feed.js";
 
 // Checks for one falling due and refreshes the countdowns; re-reads in case the folder watch
@@ -78,6 +78,8 @@ export default class Reminders extends View {
     this.dayInput = null; this.timeInput = null; this.typing = null;
     // Which reminders already had their toast, by id and due time: snoozing one gives it a new one.
     this.reminded = new Set((this.status && store("reminded")) || []);
+    // The toasts still up, by id, each with the reminders it's for (by id and due time).
+    this.toasts = new Map();
     this.published = JSON.stringify(shared("reminders.due") ?? null);
     if (checking()) return;
     cx.spawn(async (cx) => {
@@ -114,11 +116,17 @@ export default class Reminders extends View {
   }
 
   // One toast per reminder as it falls due (one for all when more than two come at once), and
-  // one sound. A click opens the drawer on Reminders.
+  // one sound. A click opens the drawer on Reminders. A toast goes once none of its reminders is
+  // due anymore (done, snoozed, moved or removed).
   remind(now) {
     const due = groups(this.list, now).due, keys = new Set(due.map(key));
     let changed = false;
     for (const k of this.reminded) if (!keys.has(k)) { this.reminded.delete(k); changed = true; }
+    for (const [id, ks] of this.toasts) {
+      if (ks.some((k) => keys.has(k))) continue;
+      this.toasts.delete(id);
+      try { closeOverlay(id); } catch {}
+    }
     const fresh = due.filter((r) => !this.reminded.has(key(r)));
     if (fresh.length) {
       for (const r of fresh) this.reminded.add(key(r));
@@ -128,10 +136,10 @@ export default class Reminders extends View {
         for (const r of fresh) {
           const late = now - r.at >= 5 * 60_000 ? `Was due ${dateLabel(r.at, now)}` : "Due now";
           const where = r.folder ? ` · ${folderName(r.folder)}` : "";
-          notify({ title: r.title, body: `${late}${where}. Click to see it.`, level: "info", timeout: 600_000, action });
+          this.toasts.set(notify({ title: r.title, body: `${late}${where}. Click to see it.`, level: "info", timeout: 600_000, action }), [key(r)]);
         }
       } else {
-        notify({ title: `${fresh.length} reminders due`, body: fresh.map((r) => r.title).join(" · "), level: "info", timeout: 600_000, action });
+        this.toasts.set(notify({ title: `${fresh.length} reminders due`, body: fresh.map((r) => r.title).join(" · "), level: "info", timeout: 600_000, action }), fresh.map(key));
       }
       chime();
     }
