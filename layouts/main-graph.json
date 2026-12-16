@@ -39,6 +39,19 @@
           ]
         },
         {
+          "id": "spotify-left",
+          "type": "block",
+          "content": {
+            "mod": "spotify",
+            "props": {
+              "spot": "left"
+            }
+          },
+          "size": {
+            "px": 64
+          }
+        },
+        {
           "id": "sidebar-mcp",
           "type": "block",
           "content": {
@@ -239,34 +252,11 @@
           "type": "row",
           "children": [
             {
-              "id": "spotify-wrap-status",
-              "type": "row",
-              "children": [
-                {
-                  "id": "status-main",
-                  "type": "block",
-                  "content": {
-                    "mod": "workspace-status"
-                  },
-                  "size": {
-                    "weight": 1
-                  }
-                },
-                {
-                  "id": "spotify-status",
-                  "type": "block",
-                  "content": {
-                    "mod": "spotify",
-                    "props": {
-                      "spot": "status"
-                    }
-                  },
-                  "size": {
-                    "px": 320
-                  }
-                }
-              ],
-              "resizable": false
+              "id": "status-main",
+              "type": "block",
+              "content": {
+                "mod": "workspace-status"
+              }
             },
             {
               "id": "status-graph",
