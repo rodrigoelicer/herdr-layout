@@ -45,7 +45,7 @@
             "mod": "mcp"
           },
           "size": {
-            "px": 120
+            "px": 35
           }
         },
         {
@@ -73,7 +73,7 @@
         }
       ],
       "size": {
-        "px": 268
+        "px": 343
       },
       "min": 44,
       "max": 480,
@@ -150,7 +150,6 @@
             {
               "id": "drawer",
               "type": "column",
-              "resizable": false,
               "children": [
                 {
                   "id": "drawer-files",
@@ -162,7 +161,7 @@
                     }
                   },
                   "size": {
-                    "weight": 1
+                    "px": 0
                   }
                 },
                 {
@@ -205,7 +204,7 @@
                     "mod": "reminders"
                   },
                   "size": {
-                    "px": 0
+                    "weight": 1
                   }
                 }
               ],
@@ -213,7 +212,8 @@
                 "px": 0
               },
               "max": 900,
-              "background": "chrome"
+              "background": "chrome",
+              "resizable": false
             },
             {
               "id": "rail",
@@ -239,11 +239,34 @@
           "type": "row",
           "children": [
             {
-              "id": "status-main",
-              "type": "block",
-              "content": {
-                "mod": "workspace-status"
-              }
+              "id": "spotify-wrap-status",
+              "type": "row",
+              "children": [
+                {
+                  "id": "status-main",
+                  "type": "block",
+                  "content": {
+                    "mod": "workspace-status"
+                  },
+                  "size": {
+                    "weight": 1
+                  }
+                },
+                {
+                  "id": "spotify-status",
+                  "type": "block",
+                  "content": {
+                    "mod": "spotify",
+                    "props": {
+                      "spot": "status"
+                    }
+                  },
+                  "size": {
+                    "px": 320
+                  }
+                }
+              ],
+              "resizable": false
             },
             {
               "id": "status-graph",
@@ -262,7 +285,7 @@
                 "mod": "project"
               },
               "size": {
-                "px": 120
+                "px": 136
               }
             },
             {
@@ -363,6 +386,10 @@
     }
   ],
   "background": "canvas",
+  "theme": {
+    "light": "paper",
+    "dark": "atom-one-dark-cursor"
+  },
   "terminal_padding": [
     14,
     12
