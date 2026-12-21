@@ -84,7 +84,9 @@
   },
   "layout:main-graph": {
     "cmd-g": "graph-chip.toggle",
-    "cmd-n": "spaces-tree.new"
+    "cmd-n": "spaces-tree.new",
+    "cmd-t": "space-home.new-terminal",
+    "cmd-shift-t": "space-home.new-claude"
   },
   "mod:space-home": {
     "cmd-t": "space-home.shell",

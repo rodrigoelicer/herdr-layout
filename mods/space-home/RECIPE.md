@@ -77,6 +77,14 @@ opacity and its name in `muted`. It keeps the name it had while it ran (see belo
   the copy whose Home is on screen acts). Cmd-1…9 there send `space-home.select-1`…`-9`, which
   select the Nth of the space's other unsettled tabs (`tab.select {id}`): Herdr's own
   `tab.select:N` counts Home too while it shows.
+- **New tabs outside Home** start where the space is too. Cmd-T and Cmd-Shift-T anywhere else
+  in the `main-graph` layout send `space-home.new-terminal` and `space-home.new-claude` to the
+  keeper (`keys.json`'s `layout:main-graph` section). With a terminal focused (`focused().terminal`)
+  the keeper runs `tab.new {space}` (Claude: with `name: "Claude Code", argv: ["claude"]`), and
+  Herdr starts it in that terminal's folder. With a mod focused instead (the Git Graph alone in
+  its tab, an editor) it adds `folder: place` (else the space's folder): Herdr would start it in
+  the folder the space was made in, the home folder for a space made from the sidebar, and the
+  space would then be named after that terminal ("~"). With no space open, `tab.new` alone.
 - **A terminal split beside Home** (Cmd-D on Home) counts as one of the space's terminals: the
   space is awake while it runs, and Put to sleep closes it (`pane.close`) with the other tabs.
 - **Chats** are read from `~/.claude/projects/<folder with every character but letters and
@@ -103,13 +111,16 @@ the block `status-space-home`, `{ "mod": "space-home", "props": { "view": "keepe
 `size: {px: 0}`. Home panes are made by the keeper, with props `{space}`.
 
 **Keys** (`keys.json`): `"mod:space-home": { "cmd-t": "space-home.shell", "cmd-shift-t":
-"space-home.claude", "cmd-1": "space-home.select-1", … "cmd-9": "space-home.select-9" }`.
+"space-home.claude", "cmd-1": "space-home.select-1", … "cmd-9": "space-home.select-9" }` and
+`"layout:main-graph": { "cmd-t": "space-home.new-terminal", "cmd-shift-t":
+"space-home.new-claude" }`.
 
 **Files**
 - `mod.json`: `{"place": "none", "title": "Home", "palette": [...]}` with `space-home.show`
   and `space-home.sleep`.
 - `main.js`: picks the part by `props()` (`view: "keeper"`, else a Home page).
-- `keeper.js`: the keeper (a 0px `div()`); its sweep, its palette commands.
+- `keeper.js`: the keeper (a 0px `div()`); its sweep, its palette commands, the new tabs
+  outside Home.
 - `home.js`: the Home page.
 - `common.js`: what both use: the Home tab of a space, its other tabs and terminals, busy
   agents, putting a space to sleep, a space's place.
@@ -118,7 +129,7 @@ the block `status-space-home`, `{ "mod": "space-home", "props": { "view": "keepe
   of each title key, found with `grep -oE` and kept with `awk`.
 - `house.svg`, `moon.svg`: Lucide's house and moon, 24×24 strokes in `currentColor`.
 
-**Herdr**: `spaces`, `panes`, `terminals`, `agents`, `machines`, `shared` / `setShared`, `run`,
+**Herdr**: `spaces`, `panes`, `terminals`, `agents`, `machines`, `focused`, `shared` / `setShared`, `run`,
 `exec`, `notify`, `nextCommand`, `props`, `checking`, `window`, `theme`, `home`.
 
 **Other mods**: `tabs-graph` draws the house; `spaces-tree` dims asleep spaces and reads
@@ -133,9 +144,12 @@ but can't say which are open.
 - Guard the keeper with `checking()`: `herdr-app check` runs `init` for real.
 - Settled is this screen's (`view.json`); another Herdr client sees Home as a plain tab until
   its own keeper settles it.
-- The new tab from a click on `+` (Herdr's new-menu) or from Cmd-T outside Home starts where
-  Herdr chooses: the focused pane's folder, and on Home (a mod pane, no folder) the folder the
-  space was made in.
+- The new tab from a click on `+` (Herdr's new-menu, which Herdr replaces on every start)
+  still starts where Herdr chooses: the focused terminal's folder, and with a mod focused the
+  folder the space was made in.
+- Cmd-T and Cmd-Shift-T go through the keeper only in the `main-graph` layout: the keeper's
+  block is in its status row, and a mod command reaches shown copies only. Another layout needs
+  the keeper's block and the two keys in its own section.
 - Claude Code cuts very long folder names and adds a hash to the project folder's name; chats
   of such a folder aren't found.
 
@@ -147,6 +161,9 @@ but can't say which are open.
 - Closing every other tab of a space leaves it in the sidebar, dimmed when not shown, with the
   name it had, on its Home; a new terminal from Home starts where its first terminal was, and
   the space's name follows that terminal again.
+- With the Git Graph alone in its tab and no terminal left in the space, Cmd-T opens a terminal
+  where the space's terminals were, not in the folder the space was made in, and the space keeps
+  its name. With a terminal focused, Cmd-T opens one in that terminal's folder.
 - Home lists the folder's chats with their titles; one open in a terminal has "open" and a
   click goes to it; another opens in a new tab with `claude --resume <id>` in its folder.
 - Put to sleep closes the other tabs, asking once more when an agent is busy.

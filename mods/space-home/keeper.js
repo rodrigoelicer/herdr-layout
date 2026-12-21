@@ -8,8 +8,8 @@
 // the home folder, "~"). When the last terminal goes, the keeper names the space with the name it
 // last had, and when a terminal is back it gives Herdr its own naming back.
 import { div } from "gpui-kit";
-import { spaces, panes, terminals, machines, shared, setShared, run, notify, nextCommand, checking } from "herdr";
-import { MOD, RECORDS, homeTab, contents, busyAgents, sleep } from "./common.js";
+import { spaces, panes, terminals, machines, focused, shared, setShared, run, notify, nextCommand, checking } from "herdr";
+import { MOD, RECORDS, homeTab, contents, busyAgents, sleep, placeOf } from "./common.js";
 
 // A command the keeper asked for is asked again only after this long (it lands within a frame;
 // a write to another machine's layout can take a moment or fail).
@@ -33,9 +33,11 @@ export class Keeper {
     });
   }
 
-  // Palette entries (mod.json). The Home pages take only their own keys ("claude", "shell").
+  // Palette entries (mod.json), and Cmd-T and Cmd-Shift-T outside Home (keys.json,
+  // layout:main-graph). The Home pages take only their own keys ("claude", "shell").
   command(command) {
     const s = spaces().find((x) => x.active);
+    if (command === "new-terminal" || command === "new-claude") return this.newTab(s, command === "new-claude");
     if (!s) return;
     const ps = panes(), home = homeTab(s, ps);
     if (command === "show" && home) run("tab.select", { id: home.id });
@@ -47,6 +49,16 @@ export class Keeper {
       }
       sleep(s, ps);
     }
+  }
+
+  // A new tab, as Herdr's tab.new makes one: where the focused terminal is. With a mod focused
+  // instead (the Git Graph alone in its tab, an editor), where the space is (placeOf), not where
+  // Herdr would start it: the folder the space was made in, often the home folder.
+  newTab(s, claude) {
+    const f = focused();
+    const folder = s && !f?.terminal ? placeOf(s) : null;
+    const args = { ...(s ? { space: s.id } : {}), ...(folder ? { folder } : {}), ...(claude ? { name: "Claude Code", argv: ["claude"] } : {}) };
+    run("tab.new", args);
   }
 
   // At most one ask per thing per RETRY_MS, so a sweep that runs again before Herdr's data
