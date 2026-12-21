@@ -114,9 +114,9 @@ traffic lights), and `drawer` and `drawer-calendar` (the drawer is open on the c
 `on_window_mouse_move` / `on_window_mouse_up` (the drag follows the pointer anywhere),
 `on_scroll_wheel`, `cursor_grabbing`, `shadow_lg`, `overflow_x_scrollbar`, `track_scroll`.
 Commands: `tab.select {id}`, `tab.rename {id}`, `tab.close {id}`, `tab.move {id, index}`,
-`tab.next`, `tab.prev`, `window.minimize`, `window.maximize`, `window.close`. Overlays: the
-shipped `new-menu` (popup, 250×512) and the shipped `menu` (popup, 200 wide, props
-`{tab: "tab", target: {id, space}}`).
+`tab.next`, `tab.prev`, `window.minimize`, `window.maximize`, `window.close`. Overlays:
+`new-menu-here` (this repo's copy of the shipped `new-menu`; popup, 250×512) and the shipped
+`menu` (popup, 200 wide, props `{tab: "tab", target: {id, space}}`).
 
 **Other mods it works with** (each optional: without it, that part doesn't show):
 - `calendar`: its `{view: "status"}` copy publishes shared `calendar.alert`:
@@ -134,7 +134,7 @@ shipped `new-menu` (popup, 250×512) and the shipped `menu` (popup, 200 wide, pr
 - `git-graph` (and the `graph-chip` that opens it): the command `git-graph.focus-tab`, and its
   icon `mods/git-graph/icons/graph.svg`.
 - `git-changes`: its icon `mods/git-changes/changes.svg`.
-- Shipped: `mods/pane/close.svg`, `mods/workspace-chrome/spinner.svg`, `new-menu`, `menu`.
+- Shipped: `mods/pane/close.svg`, `mods/workspace-chrome/spinner.svg`, `menu`.
 
 **Keys**: none of its own. It follows whatever selects tabs: in `keys.json`, `cmd-1`…`cmd-9`
 `tab.select:<n>`, `ctrl-tab` / `ctrl-shift-tab` and `cmd-shift-]` / `cmd-shift-[`

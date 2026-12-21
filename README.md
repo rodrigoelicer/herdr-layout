@@ -20,6 +20,7 @@ Mods para [Herdr](https://herdr.dev) y Claude Code. Para agregar uno, pídele al
 | `docker` | Contenedores con iniciar, detener, reiniciar y compose up, agrupados por proyecto. |
 | `calendar` | Las reuniones de hoy desde el Calendario de macOS, con botón para unirse y avisos antes de cada una. |
 | `reminders` | Recordatorios que le pides a Claude, con Abrir en Claude cuando vencen. Trae la skill de Claude Code que los crea. |
+| `new-menu-here` | El menú del + de la barra de pestañas abre la pestaña nueva en la carpeta del espacio, aunque el foco esté en Git Graph u otro panel. |
 | `toast-close` | Las notificaciones de Herdr con una × para cerrarlas sin abrir lo que avisan. |
 | `mcp` | Los servidores MCP del proyecto y si cada uno conecta. |
 | `claude-usage` | Los límites de 5 horas y semanal de tu plan de Claude. Trae el mod de Claude Code `usage-feed`, que se los pasa. |

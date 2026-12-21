@@ -144,8 +144,9 @@ but can't say which are open.
 - Guard the keeper with `checking()`: `herdr-app check` runs `init` for real.
 - Settled is this screen's (`view.json`); another Herdr client sees Home as a plain tab until
   its own keeper settles it.
-- The new tab from a click on `+` (Herdr's new-menu, which Herdr replaces on every start)
-  still starts where Herdr chooses: the focused terminal's folder, and with a mod focused the
+- The new tab from a click on `+` starts at `place` too only through `new-menu-here`, the
+  tab bar's copy of Herdr's menu, which reads `space-home.spaces`. Herdr's own `new-menu`
+  starts it where Herdr chooses: the focused terminal's folder, and with a mod focused the
   folder the space was made in.
 - Cmd-T and Cmd-Shift-T go through the keeper only in the `main-graph` layout: the keeper's
   block is in its status row, and a mod command reaches shown copies only. Another layout needs
