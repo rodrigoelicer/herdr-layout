@@ -530,8 +530,9 @@ export class Graph {
   openBranches() {
     if (!this.root) return;
     const remote = this.remotes ? this.remoteBranches.length : 0;
-    openOverlay({ mod: "git-graph", kind: "popup", at: "pointer", width: 320, height: branchesHeight(this.branches.length, remote),
-      props: { role: "branches", key: pickKey(this.root, this.on), current: this.current, branches: this.branches, remoteBranches: this.remoteBranches, remotes: this.remotes, ctx: this.ctx } });
+    const height = branchesHeight(this.branches.length, remote);
+    openOverlay({ mod: "git-graph", kind: "popup", at: "pointer", width: 320, height,
+      props: { role: "branches", height, key: pickKey(this.root, this.on), current: this.current, branches: this.branches, remoteBranches: this.remoteBranches, remotes: this.remotes, ctx: this.ctx } });
   }
 
   // The × beside the Branches button: forgets this repository's picks, as All branches does,

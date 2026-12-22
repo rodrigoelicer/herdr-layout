@@ -317,6 +317,9 @@ command `git-graph.find` exists to bind if you want it from anywhere.
   Rows are a whole number of screen pixels, or hairline gaps show at zoom 0.9.
 - Read with `--no-optional-locks -c core.fsmonitor=false -c diff.autoRefreshIndex=false`, or
   every read touches `.git` and wakes the folder watch in a loop.
+- A popup is as tall as its content, whatever height it opens with: a list that fills the rest
+  (`flex_1`) has no height of its own, so the Branches popup states its height on its root
+  (`props.height`), or it shrinks to the field.
 - Walk `--branches --tags [--remotes] HEAD`, not `--all`: other tools' private refs show up as
   orphan commits.
 - A linked worktree keeps its refs in the main checkout's `.git`: watch `git rev-parse

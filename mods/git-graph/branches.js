@@ -1,4 +1,4 @@
-// The Branches dropdown, opened with props { role: "branches", key, current, branches,
+// The Branches dropdown, opened with props { role: "branches", height, key, current, branches,
 // remoteBranches, remotes, ctx }. With the field empty it picks which branches the graph walks,
 // kept per repository in shared "git-graph.branches" under `key` (absent: every branch); each
 // tick applies at once. Typing turns the list into a branch switcher: the local and remote
@@ -143,7 +143,9 @@ export class Branches {
     // While typing, Enter's branch is highlighted from the start: the first match that isn't checked out.
     if (q && !(rows[this.at]?.action)) this.at = Math.max(rows.findIndex((r) => r.action && !r.current), rows.findIndex((r) => r.action));
     const byKey = new Map(rows.map((r) => [rowKey(r), r]));
-    return v_flex().id("git-graph-branches").size_full().min_h(0).bg(t.popover).text_size(12.8).text_color(t.foreground)
+    // A popup is as tall as its content, and a list that fills the rest has none of its own:
+    // without a stated height the popup shrinks to the field and no row shows.
+    return v_flex().id("git-graph-branches").w_full().h(props().height).min_h(0).bg(t.popover).text_size(12.8).text_color(t.foreground)
       .on_key_down((e, cx) => {
         if (e.key === "escape") closeOverlay(props().overlay);
         else if (e.key === "down" || e.key === "up") this.move(e.key === "down" ? 1 : -1);
