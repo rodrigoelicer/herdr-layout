@@ -525,12 +525,13 @@ export class Graph {
   }
 
   loadMore(cx) { this.limit += PAGE; this.refresh(cx); cx.notify(); }
-  // The Branches dropdown: it saves this repository's picks, and render() reads the graph again.
+  // The Branches dropdown: it saves this repository's picks, and render() reads the graph again;
+  // typing in it switches branch, through the same checks as the menus (ctx).
   openBranches() {
     if (!this.root) return;
     const remote = this.remotes ? this.remoteBranches.length : 0;
     openOverlay({ mod: "git-graph", kind: "popup", at: "pointer", width: 320, height: branchesHeight(this.branches.length, remote),
-      props: { role: "branches", key: pickKey(this.root, this.on), current: this.current, branches: this.branches, remoteBranches: this.remoteBranches, remotes: this.remotes } });
+      props: { role: "branches", key: pickKey(this.root, this.on), current: this.current, branches: this.branches, remoteBranches: this.remoteBranches, remotes: this.remotes, ctx: this.ctx } });
   }
 
   // The × beside the Branches button: forgets this repository's picks, as All branches does,
@@ -1179,7 +1180,7 @@ export class Graph {
       .child(text);
     return h_flex().h(34).flex_none().px(10).gap(8).items_center().border_b(1).border_color(t.border)
       .child(h_flex().min_w(0).gap(2).items_center()
-        .child(h_flex().id("graph-branches").tooltip("Choose the branches to show").accessibility_label("Choose the branches to show").h(24).min_w(0).pl(8).pr(6).gap(6)
+        .child(h_flex().id("graph-branches").tooltip("Choose the branches to show, or type one to switch to").accessibility_label("Choose the branches to show, or type one to switch to").h(24).min_w(0).pl(8).pr(6).gap(6)
           .items_center().rounded(6).border_1().border_color(this.filter ? t.accent : t.border).bg(this.filter ? t.accent + "1f" : t.raised).cursor_pointer()
           .text_size(11.5).text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click(() => this.openBranches())
           .child(svg(icon("branch")).size(12).flex_none().text_color(this.filter ? t.accent : t.muted))

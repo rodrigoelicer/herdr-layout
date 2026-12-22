@@ -143,11 +143,20 @@ picker, the diff, the details, then goes back to the Manygit list.
 text, or the hash starts with it, ignoring case. Typing jumps to the first match, Enter to the
 next, Shift-Enter to the previous; the list scrolls the match to its middle.
 
-**Branches dropdown** (a 320px popup at the pointer): a filter field, "All branches" (ticked
-when none are picked, half-ticked otherwise), "Current branch", then Local and, with Remotes
-on, Remote branches. Each tick applies at once and is remembered per repository. Unticking the
-last pick, All branches, or the × beside the button shows every branch again. Remotes on or
-off is per panel and not saved; Stashes is saved for every copy.
+**Branches dropdown** (a 320px popup at the pointer): a field ("Type a branch to switch to"),
+and while it's empty, "All branches" (ticked when none are picked, half-ticked otherwise),
+"Current branch", then Local and, with Remotes on, Remote branches. Each tick applies at once
+and is remembered per repository. Unticking the last pick, All branches, or the × beside the
+button shows every branch again. Remotes on or off is per panel and not saved; Stashes is saved
+for every copy.
+
+Typing turns the list into a switcher: the Local and Remote branches whose names hold the text
+(a branch icon, a cloud for a remote one; remote ones show whether or not Remotes is on, minus
+those with a local branch of the same name). The first match that isn't checked out is
+highlighted with "Enter" beside it; ↑ ↓ move it. A click or Enter checks a local branch out
+("Switching…", then the popup closes; on a refusal it stays open with the toast), or opens a
+remote one's "Checkout remote branch" dialog. The checked-out branch reads "current" and only
+closes the popup.
 
 **Right-click menus** (268px, at the pointer; ↑ ↓ Enter Esc work; deletes in `ansi1`):
 - Commit: Add tag, Create branch, Checkout, Cherry pick, Revert, Merge into, Rebase on,
@@ -272,8 +281,8 @@ command `git-graph.find` exists to bind if you want it from anywhere.
 
 **Local changes against upstream v0.3.3** (the rest is upstream):
 - Find bar (`find.js`); ↑ and ↓ move the selection.
-- Branches dropdown with per-repository picks and the × (`branches.js`; upstream had an
-  All/Current switch).
+- Branches dropdown with per-repository picks and the ×, and typing in it switches branch
+  (`branches.js`; upstream had an All/Current switch).
 - Stashes in the graph with their menu (`git.js`, `execute.js`).
 - Labels at full length; dates as `30 Nov 2026 22:27` in monospace and the long date in the
   details.
@@ -347,6 +356,8 @@ command `git-graph.find` exists to bind if you want it from anywhere.
   Enter walks the matches.
 - Picking one branch in the Branches dropdown shows only its history, still picked after
   switching folders and back; the × shows everything again.
+- Typing part of a branch's name in the Branches dropdown lists it; Enter checks it out and the
+  graph's header shows it as the current branch.
 - A stash shows above the commit it was made on; right-click, Apply stash applies it.
 - Right-click a commit, Create branch, typing a name: a toast, and the new label appears.
 - Double-clicking `origin/main` while `main` is behind it fast-forwards `main` and checks it out.
