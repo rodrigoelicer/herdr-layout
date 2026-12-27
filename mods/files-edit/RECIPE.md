@@ -181,7 +181,9 @@ A file with a draft that is gone from disk (an agent deleted or renamed it) stil
 draft, on the gone bar, and Save makes the file again (written only if nothing is there yet); if a
 file appears at that path meanwhile, the draft opens on the conflict bar instead.
 
-**Closing.** Cmd-W closes the tab and Cmd-Shift-W the pane, as anywhere. On an editor with
+**Closing.** Cmd-W closes the tab and Cmd-Shift-W the pane, as anywhere; with the `tabs-graph` bar
+in the layout they go through it (`tabs-graph.close`, `tabs-graph.close-pane`), which asks before a
+tab closes. On an editor with
 unsaved edits they first ask, in Herdr's confirm dialog (420 × 190): "Close notes.md?",
 "It has unsaved changes. They are kept as a draft: opening the file again brings them back."
 (for a file gone from disk: "It has unsaved changes and its file is gone from disk. They are kept

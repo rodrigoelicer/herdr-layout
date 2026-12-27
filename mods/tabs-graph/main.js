@@ -1,7 +1,9 @@
 // Modified from Herdr's built-in `tabs` mod (Apache License 2.0, see LICENSES/Apache-2.0.txt).
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { spaces, panes, run, openOverlay, notify, theme, window, shared, layout, settings, props, nextCommand, checking } from "herdr";
+import { isHomeTab, leadOf, label, askClose, closeCommand } from "./ask.js";
+import { TabMenu, MENU } from "./menu.js";
 
 // The file icons files-edit shares on globalThis (mods/files-edit/icons.js), since a mod can't
 // import another mod's files. Null until files-edit starts; its iconPath answers null until
@@ -25,33 +27,22 @@ function find(node, id) {
   return null;
 }
 
-// A space's Home tab (mods/space-home): a house at the left of the strip, not a tab like the others.
-const isHomeTab = (tab, ps) => ps.some((p) => p.tab === tab.id && p.mod === "space-home");
-
 // A tab that is the git graph alone (its Move to a tab), not one with the graph beside terminals.
 const isGraphTab = (tab) => { const own = panes().filter((p) => p.tab === tab.id); return own.length > 0 && own.every((p) => p.mod === "git-graph"); };
-
-// Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
-const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
-
-// A tab Herdr named (unnamed, or after its program) follows its agent's live
-// title, as the agents list does; a name the person gave stays.
-function label(tab, lead) {
-  const prog = lead?.program?.name;
-  const base = tab.named ? tab.name : prog ?? "Terminal";
-  if (!lead?.program?.agent) return base;
-  const live = clean(lead.title);
-  // clean() would strip a path's leading ~ or /: test the title with only its status glyph gone.
-  const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
-  const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
-  return (tab.name === prog || !tab.named) && telling ? live : base;
-}
 
 // A press becomes a drag once the pointer travels this far (px), so a click stays a click.
 const DRAG_START = 4;
 
 export default class Tabs extends View {
   init(_props, cx) {
+    // A tab's right-click menu is this mod too, as a popup.
+    if (props()?.menu) { this.menu = new TabMenu(cx); return; }
+    if (!checking()) cx.spawn(async () => {
+      for (;;) {
+        const command = await nextCommand();
+        try { closeCommand(command); } catch (e) { notify({ title: "Couldn't close it", body: String(e?.message ?? e), level: "error" }); }
+      }
+    });
     // The tab held down: { id, from, startX, grabX, x, moving }; `over` is the tab under the pointer.
     this.drag = null;
     this.over = null;
@@ -141,6 +132,7 @@ export default class Tabs extends View {
   }
 
   render() {
+    if (this.menu) return this.menu.render();
     const t = theme();
     const space = spaces().find(p => p.active);
     const allPanes = panes();
@@ -160,7 +152,7 @@ export default class Tabs extends View {
       .on_mouse_down("left", stop).on_click(action).child(label);
     // A tab's icon and name: on the tab, and on the copy that follows the pointer while it is dragged.
     const face = (c) => {
-      const lead = panes().find(p => p.tab === c.id && p.program?.agent) ?? panes().find(p => p.tab === c.id);
+      const lead = leadOf(c);
       const program = lead?.program, name = label(c, lead);
       // A file tab shows its file's icon, as in the Files tree.
       const file = lead?.mod === "files-edit" ? Object.values(shared("files-edit.slots") ?? {}).find(e => e?.pane === lead.pane)?.file : null;
@@ -203,14 +195,14 @@ export default class Tabs extends View {
         })
         // Middle click closes the tab, as in a browser: pressed and released on the same tab.
         .on_mouse_down("middle", (_e, cx) => { cx.stop_propagation(); this.middle = c.id; })
-        .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); if (this.middle === c.id) run("tab.close", { id: c.id }); this.middle = null; })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
+        .on_mouse_up("middle", (_e, cx) => { cx.stop_propagation(); if (this.middle === c.id) askClose(c.id); this.middle = null; })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "tabs-graph", kind: "popup", ...MENU, props: { menu: { id: c.id, space: space.id } } }); })
         .when(Boolean(side), el => el.child(div().absolute().top(4).bottom(4).w(2).rounded(1).bg(t.accent)
           .when(side === "left", m => m.left(-3)).when(side === "right", m => m.right(-3))))
         .children(face(c))
         .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
-        .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
+        .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); askClose(c.id); }).child(svg("mods/pane/close.svg").size(12))));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.

@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, InputState, Input } from "gpui-base";
 import { props, panes, spaces, focused, run, openOverlay, readTextFile, writeTextFile, watchFolder, theme, settings, window } from "herdr";
-import { state, touch, LANG, PREVIEW, baseName, indentOf, lockedBy, paneOfSlot, recordFile, openRequest, hash, loadDrafts, markDrafts, saveDrafts } from "./common.js";
+import { state, touch, LANG, PREVIEW, baseName, closeShown, indentOf, lockedBy, paneOfSlot, recordFile, openRequest, hash, loadDrafts, markDrafts, saveDrafts } from "./common.js";
 
 // herdr's editor re-colours the whole file on every keystroke, about 2 ms per 1,000
 // characters of Python: above this a file opens as plain text so typing stays instant,
@@ -488,8 +488,8 @@ export class FileEditor {
     const pane = paneOfSlot(this.slot), me = pane && panes().find(p => p.pane === pane);
     if (!me || focused()?.pane !== pane) return;
     if (name === "find") { this.openFind(); return; }
+    if (!this.dirty) { closeShown(name, pane); return; }
     const command = name === "close" ? { name: "tab.close", args: { id: me.tab } } : { name: "pane.close", args: { pane } };
-    if (!this.dirty) { run(command.name, command.args); return; }
     openOverlay({ mod: "confirm", kind: "dialog", width: 420, height: 190, props: {
       title: `Close ${baseName(this.full)}?`,
       detail: this.gone

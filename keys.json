@@ -84,6 +84,8 @@
   },
   "layout:main-graph": {
     "cmd-g": "graph-chip.toggle",
+    "cmd-w": "tabs-graph.close",
+    "cmd-shift-w": "tabs-graph.close-pane",
     "cmd-n": "spaces-tree.new",
     "cmd-t": "space-home.new-terminal",
     "cmd-shift-t": "space-home.new-claude"

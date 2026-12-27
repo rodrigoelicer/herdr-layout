@@ -67,9 +67,14 @@ the sidebar's width)` px, 10px otherwise.
 - **Click** a tab: selects it (`tab.select`). The press only counts when it is released on the
   same tab without moving.
 - **Double-click**: renames it (`tab.rename`, which asks for the name).
-- **Middle-click**, pressed and released on the same tab: closes it (`tab.close`), as in a
+- **Middle-click**, pressed and released on the same tab: closes it, as in a
   browser. The × on the shown tab closes it too.
-- **Right-click**: Herdr's tab menu.
+- **Right-click**: Rename, New tab and Close, looking like Herdr's own tab menu.
+- **Closing asks first**, in Herdr's confirm dialog (420 × 190), from the ×, a middle click, the
+  menu, Cmd-W, and Cmd-Shift-W on a tab's only pane: "Close <tab's name>?", with what is lost (an
+  agent mid-turn or waiting for you, several panes, what runs in it, the space with its last
+  tab). Enter closes it, Esc keeps it. Home closes without this dialog. A pane that isn't its
+  tab's only one closes at once.
 - **Drag**: after 4px of sideways movement the press becomes a drag. The tab stays in place at 35%
   opacity while a copy follows the pointer (29px, `raised`, 1px `accent` border, large
   shadow, `foreground` text), the hand cursor closes, and a 2px `accent` bar (4px from top and
@@ -104,7 +109,9 @@ traffic lights), and `drawer` and `drawer-calendar` (the drawer is open on the c
 
 **Files**
 - `mod.json`: `{"place": "none", "title": "Tabs", "cloned_from": {"name": "tabs", "version": "0.1.17"}}`.
-- `main.js`: the whole bar.
+- `main.js`: the bar, and the `nextCommand()` loop for its two commands.
+- `ask.js`: a tab's name, the close dialog, and what `close` and `close-pane` do.
+- `menu.js`: a tab's right-click menu, this same mod as a popup with props `{menu: {id, space}}`.
 - `win-min.svg`, `win-max.svg`, `win-restore.svg`, `win-close.svg`: 16×16 window icons, one
   1px `currentColor` stroke each (a line, a square, two offset squares, an ×), for Windows.
   They are part of what was modified from Herdr's `tabs` mod (Apache-2.0).
@@ -113,10 +120,11 @@ traffic lights), and `drawer` and `drawer-calendar` (the drawer is open on the c
 `settings` (for `zoom`); from `gpui-base`: `h_flex`, `ScrollHandle`; elements use
 `on_window_mouse_move` / `on_window_mouse_up` (the drag follows the pointer anywhere),
 `on_scroll_wheel`, `cursor_grabbing`, `shadow_lg`, `overflow_x_scrollbar`, `track_scroll`.
-Commands: `tab.select {id}`, `tab.rename {id}`, `tab.close {id}`, `tab.move {id, index}`,
+Commands: `tab.select {id}`, `tab.rename {id}`, `tab.new {space}`, `tab.close {id, confirmed: true}`,
+`pane.close {pane}`, `tab.move {id, index}`,
 `tab.next`, `tab.prev`, `window.minimize`, `window.maximize`, `window.close`. Overlays:
-`new-menu-here` (this repo's copy of the shipped `new-menu`; popup, 250×512) and the shipped
-`menu` (popup, 200 wide, props `{tab: "tab", target: {id, space}}`).
+`new-menu-here` (this repo's copy of the shipped `new-menu`; popup, 250×512) the shipped
+`confirm` (dialog, props `{title, detail, command}`), and itself as the tab menu (popup, 200 wide).
 
 **Other mods it works with** (each optional: without it, that part doesn't show):
 - `calendar`: its `{view: "status"}` copy publishes shared `calendar.alert`:
@@ -134,14 +142,19 @@ Commands: `tab.select {id}`, `tab.rename {id}`, `tab.close {id}`, `tab.move {id,
 - `git-graph` (and the `graph-chip` that opens it): the command `git-graph.focus-tab`, and its
   icon `mods/git-graph/icons/graph.svg`.
 - `git-changes`: its icon `mods/git-changes/changes.svg`.
-- Shipped: `mods/pane/close.svg`, `mods/workspace-chrome/spinner.svg`, `menu`.
+- Shipped: `mods/pane/close.svg`, `mods/workspace-chrome/` `spinner.svg`, `square-pen.svg`, `plus.svg` and
+  `x.svg`, `confirm`.
 
-**Keys**: none of its own. It follows whatever selects tabs: in `keys.json`, `cmd-1`…`cmd-9`
+**Keys** (`keys.json`), so closing by key asks too:
+`"layout:main-graph": { "cmd-w": "tabs-graph.close", "cmd-shift-w": "tabs-graph.close-pane" }`.
+Otherwise it follows whatever selects tabs: in `keys.json`, `cmd-1`…`cmd-9`
 `tab.select:<n>`, `ctrl-tab` / `ctrl-shift-tab` and `cmd-shift-]` / `cmd-shift-[`
-`tab.next` / `tab.prev`, `cmd-t` `tab.new`, `cmd-w` `tab.close`, `f2` `tab.rename`.
+`tab.next` / `tab.prev`, `cmd-t` `tab.new`, `f2` `tab.rename`.
 
 ## Watch out
 
+- Only what goes through this mod asks. Herdr's own `tab.close` (the command palette, a script)
+  and the × in a pane's header close at once.
 - The file icons may load after the bar starts: it redraws every 300ms until
   `fileIcons().ready()` (30s at most), and shows the plain file icon meanwhile.
 - The alert box clips its parts with `overflow_hidden`, which clips square: each part is
@@ -164,6 +177,7 @@ Commands: `tab.select {id}`, `tab.rename {id}`, `tab.close {id}`, `tab.move {id,
 - The shown space's tabs show with icons and names; the shown one is raised and has a ×.
 - A working agent's tab shows a spinner, a finished one a dot; an unnamed Claude tab reads
   the chat's title.
+- The ×, a middle click, the menu's Close and Cmd-W each ask before the tab closes; Esc keeps it.
 - Click, double-click (rename), middle-click (close), right-click (menu) and the wheel each do
   their job; dragging a tab past another moves it, with the faded tab, the copy under the
   pointer and the accent bar.

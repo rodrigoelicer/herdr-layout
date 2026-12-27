@@ -1,5 +1,5 @@
 // What the Files tree and the editor panes share.
-import { shared, setShared, panes, appHome, readTextFile, writeTextFile, checking } from "herdr";
+import { shared, setShared, panes, layout, run, appHome, readTextFile, writeTextFile, checking } from "herdr";
 
 // One VM holds every copy: unsaved drafts (by full path) and each editor pane's open file
 // (by slot) live here, so the tree can mark unsaved files and the one open in this tab.
@@ -13,6 +13,15 @@ export const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs:
 // a file at either limit may be cut short, and saving it would write the cut.
 export const READ_LIMIT = 1024 * 1024 - 8, PREVIEW = 400000;
 const utf8Length = (text) => { let n = 0; for (const ch of text) { const c = ch.codePointAt(0); n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; } return n; };
+
+// Closes the shown tab ("close") or a pane ("close-pane"; default: the focused one). With the
+// tabs-graph bar in the layout it goes through it, which asks before a tab closes.
+export function closeShown(name, pane) {
+  const has = (node) => node?.content?.mod === "tabs-graph" || (node?.children ?? []).some(has);
+  if (has(layout())) run(`tabs-graph.${name}`);
+  else if (name === "close") run("tab.close", {});
+  else run("pane.close", pane ? { pane } : {});
+}
 
 export const baseName = (path) => path.split(/[\\/]/).pop();
 

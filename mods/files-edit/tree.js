@@ -7,7 +7,7 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { spaces, panes, focused, exec, watchFolder, theme, window, run, layout, openOverlay, notify, shared } from "herdr";
-import { state, baseName, slots, slotOfPane, recordSlot, requestOpen, takeAsk, loadDrafts, saveDrafts } from "./common.js";
+import { state, baseName, closeShown, slots, slotOfPane, recordSlot, requestOpen, takeAsk, loadDrafts, saveDrafts } from "./common.js";
 import { loadIcons, iconPath, isLight } from "./icons.js";
 import { LIST, index, matching } from "./search.js";
 import { copyInto } from "./drop.js";
@@ -140,7 +140,7 @@ export class Tree {
     if (name !== "close" && name !== "close-pane") return;
     const pane = focused()?.pane;
     if (pane && slotOfPane(pane)) return;
-    run(name === "close" ? "tab.close" : "pane.close", {});
+    closeShown(name);
   }
 
   // A mod pane (an editor) has no folder: while one is focused the tree stays on the
