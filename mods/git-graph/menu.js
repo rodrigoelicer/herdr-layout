@@ -21,7 +21,7 @@ export class Menu {
 
   choose(i, cx) {
     const it = this.items[i], { overlay, ctx } = props();
-    if (!it || it.separator || this.busy) return;
+    if (!it || it.separator || this.busy != null) return;
     const a = it.action;
     if (a.type === "newTab") {
       // As Herdr's + menu: a tab in the selected space, here in the repository.
@@ -63,7 +63,7 @@ export class Menu {
   }
 
   render(cx) {
-    const t = theme(), danger = (it) => it.action.type.startsWith("delete") || it.action.type === "stashDrop";
+    const t = theme(), busy = this.busy != null, danger = (it) => it.action.type.startsWith("delete") || it.action.type === "stashDrop";
     return v_flex().id("git-graph-menu").track_focus(this.handle).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)
       .on_key_down((e, cx) => {
         if (e.key === "down") this.move(1);
@@ -76,10 +76,12 @@ export class Menu {
       })
       .children(this.items.map((it, i) => it.separator
         ? div().mx(7).my(4).h(1).flex_none().bg(t.border)
-        : h_flex().id(`gm-${i}`).h(30).flex_none().px(8).gap(9).rounded(7).items_center().cursor_pointer()
+        : h_flex().id(`gm-${i}`).h(30).flex_none().px(8).gap(9).rounded(7).items_center()
           .text_color(danger(it) ? t.ansi1 : t.foreground)
-          .when(i === this.at || this.busy === i, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => this.choose(i, cx))
+          .when(busy ? this.busy === i : i === this.at, (el) => el.bg(t.selected))
+          // While one runs, no row takes a click, so none looks clickable.
+          .when(busy, (el) => el.opacity(0.5).cursor_default())
+          .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.choose(i, cx)))
           // An agent's own icon keeps its colors when it isn't drawn tinted.
           .child(it.image ? image(it.icon).size(14).flex_none() : svg(icon(it.icon)).size(14).flex_none().text_color(danger(it) ? t.ansi1 : t.muted))
           .child(div().flex_1().min_w(0).truncate().child(this.busy === i ? "Working…" : it.label))));

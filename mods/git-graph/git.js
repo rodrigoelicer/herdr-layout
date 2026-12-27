@@ -208,14 +208,14 @@ export function menuFor(target, ctx) {
     const name = target.name, current = name === ctx.current;
     sections = [
       section(!current && item("Checkout branch", "branch", { type: "checkout", name }),
-        item("Rename branch…", "rename", { type: "renameBranch", name }),
         !current && item("Delete branch…", "trash", { type: "deleteBranch", name })),
       section(!current && item(`Merge into ${cur}…`, "merge", { type: "merge", ref: name, what: `branch ${name}` }),
         !current && item(`Rebase ${cur} on this branch…`, "rebase", { type: "rebase", ref: name, what: `branch ${name}` })),
       // Pull on the checked-out branch's own label, as the Manygit row has it.
-      section(current && ctx.remotes.length > 0 && ctx.upstreams?.[name] && item("Pull…", "fetch", { type: "pull", upstream: ctx.upstreams[name] }),
-        ctx.remotes.length > 0 && item("Push branch…", "push", { type: "push", name })),
-      section(item("Copy branch name", "copy", { type: "copy", text: name })),
+      section(ctx.remotes.length > 0 && item("Push branch…", "push", { type: "push", name }),
+        current && ctx.remotes.length > 0 && ctx.upstreams?.[name] && item("Pull…", "fetch", { type: "pull", upstream: ctx.upstreams[name] })),
+      section(item("Rename branch…", "rename", { type: "renameBranch", name }),
+        item("Copy branch name", "copy", { type: "copy", text: name })),
     ];
   } else if (target.kind === "remote") {
     const name = target.name, slash = name.indexOf("/"), remote = name.slice(0, slash), branch = name.slice(slash + 1);

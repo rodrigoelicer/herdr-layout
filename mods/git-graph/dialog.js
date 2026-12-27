@@ -55,10 +55,12 @@ export class Dialog {
   render() {
     const t = theme(), s = this.spec, danger = this.danger();
     const label = (text) => div().pt(14).pb(7).text_size(11.5).text_color(t.dim).child(text);
-    const button = (id, text, primary, action) => h_flex().id(id).h(32).px(14).items_center().rounded(8).border_1()
+    const button = (id, text, primary, action, off = false) => h_flex().id(id).h(32).px(14).items_center().rounded(8).border_1()
       .border_color(primary ? (danger ? t.ansi1 : t.solid) : t.input).bg(primary ? (danger ? t.ansi1 : t.solid) : t.raised)
-      .text_color(primary ? (danger ? t.background : t.solid_foreground) : t.foreground).text_size(12.5).font_medium().cursor_pointer()
-      .hover((st) => st.opacity(0.88)).on_click(action).child(text);
+      .text_color(primary ? (danger ? t.background : t.solid_foreground) : t.foreground).text_size(12.5).font_medium()
+      // Off while git runs: dimmed, with no pointer, hover or click.
+      .when(off, (el) => el.opacity(0.5).cursor_default())
+      .when(!off, (el) => el.cursor_pointer().hover((st) => st.opacity(0.88)).on_click(action)).child(text);
     return v_flex().id("git-graph-dialog").track_focus(this.handle).size_full().min_h(0).p(18).bg(t.popover).text_color(t.foreground).text_size(12.8)
       .on_key_down((e, cx) => {
         if (e.key === "escape") closeOverlay(props().overlay);
@@ -96,6 +98,6 @@ export class Dialog {
         .pt(12).text_size(12).text_color(t.ansi1).child(this.error)))
       .child(h_flex().flex_none().pt(16).gap(8).justify_end()
         .child(button("gd-cancel", "Cancel", false, () => closeOverlay(props().overlay)))
-        .child(button("gd-ok", this.busy ? "Working…" : s.confirm, true, (_e, cx) => this.confirm(cx))));
+        .child(button("gd-ok", this.busy ? "Working…" : s.confirm, true, (_e, cx) => this.confirm(cx), Boolean(this.busy))));
   }
 }

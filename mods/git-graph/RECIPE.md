@@ -161,8 +161,8 @@ closes the popup.
 **Right-click menus** (268px, at the pointer; ↑ ↓ Enter Esc work; deletes in `ansi1`):
 - Commit: Add tag, Create branch, Checkout, Cherry pick, Revert, Merge into, Rebase on,
   Reset to this commit, Copy hash, subject or full message.
-- Branch: Checkout, Rename, Delete, Merge into, Rebase, Pull (its own label, when checked
-  out with an upstream), Push, Copy name.
+- Branch: Checkout, Delete, Merge into, Rebase, Push, Pull (its own label, when checked
+  out with an upstream), Rename, Copy name.
 - Remote branch: Checkout (as above), Merge into, Delete remote branch, Copy name.
 - Tag: Delete, Push, Copy name. Stash: Apply, Pop, Create branch, Drop, Copy name or hash.
 - Uncommitted row: Commit, Stash, Reset uncommitted changes, Show in Changes panel.
@@ -174,9 +174,10 @@ closes the popup.
 (Reset: Soft, Mixed, Hard). A risky choice turns the confirm button `ansi1`. Push has Set as
 upstream (on) and Force push (off; a lease that refuses when the remote has commits never seen
 here). A refused push says why in words. Git's error stays in the dialog to fix and retry.
-Success closes it with a toast ("Checked out main", 3 s) and every graph copy reloads. If HEAD,
-the branch or the stash list changed since the menu opened, nothing runs and it asks you to
-refresh.
+While git runs, the confirm button reads "Working…", dimmed and not clickable; a menu's rows
+dim the same way while one of them runs. Success closes it with a toast ("Checked out main",
+3 s) and every graph copy reloads. If HEAD, the branch or the stash list changed since the
+menu opened, nothing runs and it asks you to refresh.
 
 **Closing and Move to a tab.** Cmd-G (the chip) closes the pane beside the terminals and gives
 the keyboard back to the terminal it was split from; so does the pane header's ×. Move to a tab
@@ -289,7 +290,8 @@ command `git-graph.find` exists to bind if you want it from anywhere.
 - Details inline under the row, tree or list, parents clickable (`details.js`; upstream had a
   strip at the bottom). The diff stays a strip.
 - Remote-label checkout that fast-forwards the local branch; Pull on the checked-out label;
-  a click on a branch label doesn't open details.
+  a click on a branch label doesn't open details. Push above Pull, Rename beside Copy name.
+- The confirm button and menu rows dim while git runs.
 - Force push with lease, and refused pushes in words; the dialog body scrolls.
 - The open button to `files-edit`; Open Changes through `git-changes.reveal`.
 - `hides`: Hide and Move to a tab; `beside`: the pane beside the terminals; the `focus`,
