@@ -35,7 +35,9 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
     right under that space, 28px tall, indented 22px, with a 13px branch icon in `dim` in
     place of the avatar and no repo name.
   - **Its agents**, one row each, 30px, rounded 8: tree lines, the program's icon (16px), the
-    row's name, a model chip for a Claude session, the machine's name for an agent on another
+    row's name, a pencil while a Claude chat has unsent text in its prompt box (12px
+    `square-pen.svg`, `muted`, tooltip "Has a draft you haven't sent"; the focused chat's too),
+    a model chip for a Claude session, the machine's name for an agent on another
     machine (10px `dim`), a chevron when it has sub-agents, how long it has been in its state
     (11px `dim`: `<1m`, `12m`, `3h`, `2d`) and its state mark. The focused agent's row has the
     `selected` background. The name is `muted` while the agent is idle (or silent) and not
@@ -75,7 +77,8 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
   header is only the plus button. Each space is a 32×26 cell (rounded 6) with its number
   (`foreground` when shown, else `muted`) and a mark 5px from its right edge: `●` when blocked
   or done, else `·`, in the color of the space's state (`unknown` when it has none). Under it,
-  each agent is a 32×22 cell with its 12px icon and its short state mark. A machine header
+  each agent is a 32×22 cell with its 12px icon and its short state mark (an idle one with a
+  draft: the pencil, 11px, in place of the ring). A machine header
   becomes its icon, with a 6px status dot for another machine.
 
 ## How it behaves
@@ -91,7 +94,8 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
 - **Folding a space.** Its chevron (tooltip "Hide its agents" / "Show its agents") folds its
   agents away. Folded, it shows how many agents the space has and, unless they are all idle,
   the most urgent state among them and their sub-agents (blocked > done > working > idle), as
-  the short mark. Folds are remembered across restarts. Pressing the chevron never selects the
+  the short mark; the draft pencil (11px) comes before the count when one of its chats has a draft.
+  Folds are remembered across restarts. Pressing the chevron never selects the
   space or starts a drag. The rail has no chevrons: it always shows every agent.
 - **Agents.** A click on an agent row focuses its pane (`pane.focus {pane}`), switching space
   and tab. Cmd-] and Cmd-[ (`agent.next`, `agent.prev`) go through the agents in the order the
@@ -216,7 +220,7 @@ machine ls --json`, and for Connect `hc machine rm <name> --json` and `hc machin
 **Art**: `circle-dot.svg` (Mark as unread) and `copy.svg` (Copy /resume command), after Lucide
 (ISC). It draws the shipped `mods/workspace-chrome/` icons `plus.svg`, `branch.svg`,
 `spinner.svg`, `chevron-down.svg`, `chevron-right.svg`, `monitor.svg`, `server.svg`,
-`circle-check.svg`, `square.svg` (Stop), `square-pen.svg` (Rename) and `x.svg`, the shipped `icons/agent.svg`, and each program's icon from Herdr's program
+`circle-check.svg`, `square.svg` (Stop), `square-pen.svg` (Rename, and the draft pencil) and `x.svg`, the shipped `icons/agent.svg`, and each program's icon from Herdr's program
 table (`program.icon`: `svg()` tinted when `tint`, else `image()`).
 
 **Keys** (`keys.json`, global): `cmd-]` `agent.next`, `cmd-[` `agent.prev`, `ctrl-1`…`ctrl-9`
@@ -265,7 +269,13 @@ script reads the hook's JSON on stdin and:
 - A chat resumed by its id from another folder has its transcript under the folder it started
   in: the script looks for `<projects folder>/*/<session_id>.jsonl` and reads that one.
 
-Set up: Claude Code loads it from the `env` block of `~/.claude/settings.json` (a folder of
+**The draft pencil: `claude-mods/draft-flag`.** A Claude Code hooks module that labels the terminal
+`claude.draft=1` while the prompt box holds anything but blanks, and removes the label when it is
+sent, cleared or deleted, or Claude quits. It hears `prompt.edit` and `prompt.change` (and reads the
+box at `session.start`), writes only when the box goes from empty to not or back, and never the
+draft's text. Same rule as above: only the terminal's own `claude` (`foreground.pid` is `$PPID`).
+
+Set up: Claude Code loads both from the `env` block of `~/.claude/settings.json` (a folder of
 mods loads each one):
 
 ```json
@@ -279,7 +289,7 @@ mods loads each one):
 - Name it anything but `spaces` or `agents`: Herdr replaces its shipped mods on every start.
   Start from `mod.clone` of `spaces` and fold `agents` in, or write it fresh.
 - Labels on a terminal don't always redraw the mod. It compares a key of every terminal's
-  `claude.agent*` label names and `claude.model` value every 2s and redraws when it changes.
+  `claude.agent*` and `claude.draft` label names and `claude.model` value every 2s and redraws when it changes.
 - Claude asks the terminal once, as it starts, whether it takes state reports, and gives up
   after 2s. A Claude started on a busy machine (several resumed after a boot) never reports,
   and `program.agent` stays false: hence the silent rows, found by `program.key` among
@@ -316,6 +326,8 @@ mods loads each one):
   ring once seen, and "Needs you" when it asks; the duration resets on each change.
 - After its first prompt, the session's row shows `Opus 5.5` (or its model); `/model` to
   another model changes the chip within about 2s.
+- Typing in a Claude chat without sending shows the pencil on its row within about 2s, also after
+  switching to another chat; sending or deleting the text removes it.
 - An Agent call in that session adds a row under it with the call's description, a spinner,
   its model and its running time; the row goes when the sub-agent ends; a click on it focuses
   the session's pane.

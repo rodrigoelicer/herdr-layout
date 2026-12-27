@@ -9,7 +9,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, home, focused, nextCommand, checking, props } from "herdr";
-import { AgentTree, status, SPACE_LINE, WORKTREE_LINE } from "./agents.js";
+import { AgentTree, status, pencil, SPACE_LINE, WORKTREE_LINE } from "./agents.js";
 import { AgentMenu } from "./menu.js";
 
 function find(node, id) {
@@ -587,7 +587,7 @@ export default class Spaces extends View {
       );
   }
 
-  // Folds a space's agents away, or back. Folded, it says how many and the most urgent state.
+  // Folds a space's agents away, or back. Folded, it says how many, whether one has a draft, and the most urgent state.
   // It takes its own presses, so the row under it neither switches space nor starts a drag.
   agentsFold(w, t) {
     const folded = this.agentsFolded.has(w.id);
@@ -611,7 +611,8 @@ export default class Spaces extends View {
         localStorage.setItem("agents.folded", JSON.stringify([...this.agentsFolded]));
         cx.notify();
       })
-      .when(folded, (el) => el.child(String(this.agents.count(w.id)))
+      .when(folded, (el) => el.when(this.agents.drafting(w.id), (el) => el.child(pencil(t, 11)))
+        .child(String(this.agents.count(w.id)))
         .when(Boolean(worst) && worst !== "idle", (el) => el.child(status(t, { status: worst }, true))))
       .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none());
   }

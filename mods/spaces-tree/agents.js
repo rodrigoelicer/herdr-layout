@@ -45,6 +45,8 @@ const DESC = "claude.agentdesc.";
 const AGENT_MODEL = "claude.agentmodel.";
 // The session's own model, from the same plugin.
 const MODEL = "claude.model";
+// "1" while the session's prompt box holds unsent text (claude-mods/draft-flag).
+const DRAFT = "claude.draft";
 const STALE = 6 * 3600000;
 
 // "claude-opus-5-5" reads "Opus 5.5", "claude-haiku-4-5-20251001" "Haiku 4.5"; an id in
@@ -69,7 +71,7 @@ function claudeAgents(all, addr) {
 
 // Every terminal's Claude labels, to redraw when they change.
 export const claudeKey = () => terminals()
-  .map((k) => Object.entries(k.labels ?? {}).filter(([key]) => key.startsWith("claude.agent") || key === MODEL).map(([key, value]) => (key === MODEL ? `${key}=${value}` : key)).join(","))
+  .map((k) => Object.entries(k.labels ?? {}).filter(([key]) => key.startsWith("claude.agent") || key === MODEL || key === DRAFT).map(([key, value]) => (key === MODEL ? `${key}=${value}` : key)).join(","))
   .join("|");
 
 // Agent programs that report no state, which agents() leaves out: each one's pane stands in
@@ -133,6 +135,9 @@ function modelChip(t, id) {
   return div().flex_none().px(4).h(16).flex().items_center().rounded(4).border(1).border_color(t.border)
     .text_size(10.5).text_color(t.dim).whitespace_nowrap().child(name);
 }
+
+// A pencil: the chat has text written and not sent.
+export const pencil = (t, size) => svg("mods/workspace-chrome/square-pen.svg").size(size).flex_none().text_color(t.muted);
 
 // One step of the tree lines in front of a row `h` tall, at depth `k`. ├ and └ join the row to
 // the one above it (a space's avatar, an agent's icon): their line reaches up past the row's
@@ -260,6 +265,12 @@ export class AgentTree {
     return top((this.bySpace.get(space) ?? []).flatMap((a) => [a.status, ...this.tree(a.address).map((s) => kidStatus(s.t, this.listed))]));
   }
 
+  // Whether any of a space's chats has a draft, for a folded space.
+  drafting(space) {
+    const here = new Set((this.bySpace.get(space) ?? []).map((a) => a.address));
+    return this.all.some((k) => here.has(k.address) && k.labels?.[DRAFT]);
+  }
+
   // agent.next, agent.prev and agent.select go through the agents in the order the list shows.
   order(spaceIds) {
     setAgentOrder(spaceIds.flatMap((id) => (this.bySpace.get(id) ?? []).map((a) => a.address)));
@@ -315,7 +326,8 @@ export class AgentTree {
     const idle = (a.silent || a.status === "idle") && !a.focused;
     // An agent on another machine (`vps/t7`) says which.
     const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
-    const chip = modelChip(t, this.all.find((k) => k.address === a.address)?.labels?.[MODEL]);
+    const labels = this.all.find((k) => k.address === a.address)?.labels;
+    const chip = modelChip(t, labels?.[MODEL]);
     return h_flex()
       .id(`ag-${a.address}`)
       .pl(base)
@@ -333,6 +345,7 @@ export class AgentTree {
       .child(line(t, kind, 30, 0))
       .when(Boolean(pic), (el) => el.child(div().flex_none().mr(8).child(pic)))
       .child(div().flex_1().min_w(0).mr(6).truncate().text_color(idle ? t.muted : t.foreground).child(this.names.get(a.address) ?? ""))
+      .when(Boolean(labels?.[DRAFT]), (el) => el.child(div().id(`draft-${a.address}`).flex_none().mr(6).tooltip("Has a draft you haven't sent").child(pencil(t, 12))))
       .when(Boolean(chip), (el) => el.child(div().flex_none().mr(6).child(chip)))
       .when(Boolean(machine), (el) => el.child(div().flex_none().mr(6).text_size(10).text_color(t.dim).child(machine)))
       .when(subs.length > 0, (el) => el.child(div().flex_none().mr(4).child(this.fold(t, a, subs))))
@@ -371,6 +384,7 @@ export class AgentTree {
 
   // On the sidebar's rail: a small cell per agent, its icon and its state.
   compact(t, space) {
+    const drafts = new Set(this.all.filter((k) => k.labels?.[DRAFT]).map((k) => k.address));
     return (this.bySpace.get(space) ?? []).map((a) => h_flex()
       .id(`ag-${a.address}`)
       .w(32)
@@ -383,8 +397,9 @@ export class AgentTree {
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(a); })
-      .tooltip(`${this.names.get(a.address) ?? ""}${a.silent ? " (not reporting its state)" : ""}`)
+      .tooltip(`${this.names.get(a.address) ?? ""}${a.silent ? " (not reporting its state)" : ""}${drafts.has(a.address) ? " (unsent draft)" : ""}`)
       .child(icon(a.program, 12, t.foreground) ?? div())
-      .child(status(t, a, true)));
+      // No room for both: the pencil takes the place of the idle ring only.
+      .child(drafts.has(a.address) && a.status === "idle" ? pencil(t, 11) : status(t, a, true)));
   }
 }

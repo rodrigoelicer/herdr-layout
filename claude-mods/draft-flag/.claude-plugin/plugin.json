@@ -1,0 +1,5 @@
+{
+  "name": "draft-flag",
+  "version": "0.1.0",
+  "description": "Labels the Herdr terminal while its prompt box holds unsent text, for Herdr's sidebar to show a pencil."
+}
