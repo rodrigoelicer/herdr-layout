@@ -8,7 +8,7 @@ Mods para [Herdr](https://herdr.dev) y Claude Code. Para agregar uno, pídele al
 
 | Mod | Qué hace |
 | --- | --- |
-| ⭐ `spaces-tree` | Barra lateral con tus espacios y sus agentes, sub-agentes y rama de git. Con clic derecho sobre un agente lo marcas como no leído, lo detienes, le cambias el nombre o lo cierras. Un lápiz marca los chats con texto sin enviar. Trae los mods de Claude Code `background-agents`, que le pasa los sub-agentes y el modelo, y `draft-flag`, que le avisa de los borradores. |
+| ⭐ `spaces-tree` | Barra lateral con tus espacios y sus agentes, sub-agentes y rama de git. Un clic en un sub-agente abre su chat, solo para leer. Con clic derecho sobre un agente lo marcas como no leído, lo detienes, le cambias el nombre o lo cierras. Un lápiz marca los chats con texto sin enviar. Trae los mods de Claude Code `background-agents`, que le pasa los sub-agentes y el modelo, y `draft-flag`, que le avisa de los borradores. |
 | ⭐ `space-home` | Una pestaña Home por espacio: al cerrar las demás pestañas el espacio queda dormido, con sus chats recientes de Claude para retomarlos. |
 | ⭐ `git-graph` | Historial de git como el Git Graph de VS Code, con stashes, filtro de ramas y búsqueda. |
 | ⭐ `resume-chats` | Recupera tus chats de Claude después de reiniciar el Mac. Trae el mod de Claude Code que recuerda qué chat tenía cada pestaña. |

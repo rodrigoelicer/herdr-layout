@@ -9,8 +9,9 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, home, focused, nextCommand, checking, props } from "herdr";
-import { AgentTree, status, pencil, SPACE_LINE, WORKTREE_LINE } from "./agents.js";
+import { AgentTree, modelName, status, pencil, SPACE_LINE, WORKTREE_LINE } from "./agents.js";
 import { AgentMenu } from "./menu.js";
+import { AgentChat } from "./chat.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -104,6 +105,8 @@ export default class Spaces extends View {
     // sidebar. That copy does nothing else.
     // An agent's right-click menu (menu.js), opened as a popup of this mod.
     if (props()?.menu) { this.agentMenu = new AgentMenu(cx); return; }
+    // A sub-agent's chat (chat.js), opened as a dialog of this mod.
+    if (props()?.chat) { this.agentChat = new AgentChat(cx, modelName); return; }
     this.keys = props()?.view === "keys";
     if (this.keys) {
       if (!checking()) cx.spawn(async () => { for (;;) if ((await nextCommand()) === "new") newSpace(focusedMachine()); });
@@ -642,6 +645,7 @@ export default class Spaces extends View {
 
   render() {
     if (this.agentMenu) return this.agentMenu.render();
+    if (this.agentChat) return this.agentChat.render();
     if (this.keys) return div();
     const t = theme();
     const collapsed = narrow();

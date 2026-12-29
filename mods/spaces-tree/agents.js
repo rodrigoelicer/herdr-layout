@@ -8,6 +8,7 @@ import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, focused, run, setAgentOrder, knownAgents, openOverlay } from "herdr";
 import { MENU } from "./menu.js";
+import { openChat } from "./chat.js";
 
 // Drops what an agent puts before its title: a status glyph or spinner and the separator
 // after it ("✦  Working", "⠋ - Thinking"), and Codex's blinking "[ ! ] " / "[ . ] " mark.
@@ -51,7 +52,7 @@ const STALE = 6 * 3600000;
 
 // "claude-opus-5-5" reads "Opus 5.5", "claude-haiku-4-5-20251001" "Haiku 4.5"; an id in
 // another shape shows as it is.
-function modelName(id) {
+export function modelName(id) {
   const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id ?? "");
   if (!m) return id || null;
   return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ""}`;
@@ -371,9 +372,10 @@ export class AgentTree {
       .text_size(12.5)
       .when(on, (el) => el.bg(t.raised))
       .hover((el) => el.bg(t.hover))
-      // A Claude sub-agent has no terminal to show: its session's pane, where it reports back.
-      .on_click(() => (k.claude ? run("pane.focus", { terminal: k.owner }) : this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : run("terminal.peek", { terminal: k.address })))
-      .when(k.claude, (el) => el.tooltip(`${k.type} sub-agent${k.model ? ` on ${modelName(k.model)}` : ""}, running for ${ran}`))
+      .cursor_pointer()
+      // A Claude sub-agent has no terminal to show: its chat, read from its transcript (chat.js).
+      .on_click(() => (k.claude ? openChat(k) : this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : run("terminal.peek", { terminal: k.address })))
+      .when(k.claude, (el) => el.tooltip(`${k.type} sub-agent${k.model ? ` on ${modelName(k.model)}` : ""}, running for ${ran}. Click to read its chat`))
       .children(s.lines.map((l, i) => line(t, l, 26, i)))
       .when(Boolean(pic), (el) => el.child(div().flex_none().mr(8).child(pic)))
       .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))

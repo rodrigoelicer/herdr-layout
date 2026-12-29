@@ -128,11 +128,27 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
     up again."
 - **Sub-agents.** The chevron on an agent folds its sub-agents (tooltip "Hide its sub-agents" /
   "Show its sub-agents"); folded, it shows their count in the color of the most urgent one.
-  This fold is not remembered. A click on a Claude sub-agent goes to its session's pane: the
-  sub-agent runs inside the `claude` process and has no terminal of its own. Its tooltip reads
-  like "Explore sub-agent on Opus 5.5, running for 3m". A terminal the agent started with
+  This fold is not remembered. A click on a Claude sub-agent focuses its session's pane
+  (switching space and tab) and opens the sub-agent's own chat over it, read only (below). Its
+  tooltip reads like "Explore sub-agent on Opus 5.5, running for 3m. Click to read its chat". A terminal the agent started with
   `hc run` is focused if it has a pane, else peeked (`terminal.peek`). A sub-agent is never
   "done" (its parent's done is the news): a terminal's `error` shows as blocked, `done` as idle.
+- **A sub-agent's chat**, a dialog 820 wide and 85% of the window tall, on `background`. The
+  sub-agent runs inside the `claude` process, with no terminal and no input, so this reads the
+  transcript Claude Code writes for it; nothing can be sent, and the dialog holds the keyboard, so
+  typing doesn't reach the session behind it. Esc, the × or a click beside it closes it.
+  - Header, 52px: a spinner while it runs, then a check; its description; under it, 11.5px `dim`,
+    "general-purpose · Haiku 5.5 · running for 3m · read only" ("finished after 3m" once it ends).
+  - Rows, 10px apart: its task and any message its session sent it, on `raised` (over 1,500
+    characters: the first 700 and "Show all"); its answers as Markdown; visible thinking in
+    `dim`; each tool call as one 24px line (spinner, check, or an `ansi1` dot on error; the tool's
+    name; its description, file or command), which a click opens to its input and result; "Conversation
+    compacted" between two lines; its final report in a bordered card.
+  - It opens at the newest row and follows new ones unless you scrolled up. It draws the newest 120
+    rows; "Show earlier (n)" adds 120 more.
+  - It reads every 1.5s while the sub-agent runs. When it ends, its sidebar row goes but an open
+    chat stays, with its report, until closed. Four more reads catch its last lines. If the
+    sub-agent is resumed, the open chat goes on.
 - **Silent agents.** A pane running a known agent program (Claude, Codex: the `knownAgents()`
   keys) that never reported a state is listed anyway, with `?`, no duration, and the tooltip
   "Not reporting its state. Quit it and start it again to see when it works or needs you."
@@ -194,6 +210,8 @@ sidebar copy isn't while Cmd-B hides it. It draws nothing and starts none of the
   (`openOverlay {mod: "spaces-tree", kind: "popup", at: "pointer", width: 230, height: 143}`) with
   props `{menu: {terminal, pane, tab, name}}`; such a copy draws only the menu and starts none of
   the list's work. It reads the agent with `hc get <t> --json` as it opens.
+- `chat.js`: `openChat` and `AgentChat`, a sub-agent's chat: this mod opened as a dialog with props
+  `{chat: {owner, id, type, name, model, at}}`; such a copy draws only the chat.
 
 **Herdr**: `spaces`, `machines`, `panes`, `agents`, `terminals`, `focused`, `knownAgents`,
 `setAgentOrder` (on every render), `run`, `openOverlay`, `exec`, `hc`, `theme`, `shared`,
@@ -213,6 +231,13 @@ in the last commit `--no-optional-locks ls-files -z -- .`; then `symbolic-ref -q
 `rev-list --left-right --count HEAD...@{upstream}`. Ref reads only, no `git status`. `hc
 machine ls --json`, and for Connect `hc machine rm <name> --json` and `hc machine add <target>
 | --via <target> --name <name> [--session <s>] [--temp] --json`.
+
+For a sub-agent's chat, `perl` on the session's machine (`exec` with `on`), given the id, a byte
+offset and the session's `claude.transcript` label (`claude-mods/resume-chats`; without it, it looks
+in `~/.claude/projects/*/*/subagents/`, or under `CLAUDE_CONFIG_DIR`). It prints
+`agent-<id>.meta.json`, the new offset, and the chat's lines after the old one: `user`, `assistant`
+and `queued_command` lines, without `toolUseResult`, strings cut to 4,000 characters in tool calls
+and results and 30,000 elsewhere, the first line and the newest 5 MB.
 
 **State**: shared `space.colors` (`{space id: color name}`); `localStorage` `agents.folded`,
 `machines.folded`, `machines.reconnecting`, and `changed` (each agent's last state and when).
@@ -311,6 +336,12 @@ mods loads each one):
   agent's meta file comes around its start, a foreground one's only at its end.
 - A chat already open when the Claude Code mod was set up has no labels until Claude starts
   again in that tab. A new chat has no model to show until its first prompt is sent.
+- A sub-agent's transcript can pass 100 MB (whole requests and images are in it), `readTextFile`
+  stops at 1 MiB and `exec` at 8 MiB: filter and cut it before it reaches the mod, and read on
+  from an offset. Perl gives up on a group repeated over 65,534 times, so the cut works in runs.
+- Markdown gets its full height after the first layout: scroll to the end when the rows'
+  size changes, not once after adding them.
+- A finished sub-agent has no row, so a closed chat can't be opened again from the list.
 - Without the Claude Code mod, the list still works: no model chips, no Claude sub-agents.
 - Needs the shipped `workspace-chrome`, `menu` and `machine-add` mods and `icons/agent.svg`.
 
@@ -329,8 +360,9 @@ mods loads each one):
 - Typing in a Claude chat without sending shows the pencil on its row within about 2s, also after
   switching to another chat; sending or deleting the text removes it.
 - An Agent call in that session adds a row under it with the call's description, a spinner,
-  its model and its running time; the row goes when the sub-agent ends; a click on it focuses
-  the session's pane.
+  its model and its running time; the row goes when the sub-agent ends.
+- A click on that row from another chat brings its session to the front with the sub-agent's chat
+  over it, growing as it works; when it ends the dialog stays and shows its report.
 - The space chevron folds its agents and shows their count and worst state; the fold survives
   a restart. Cmd-] steps through agents in list order.
 - Dragging a space onto another moves it; right-click opens the space menu.
