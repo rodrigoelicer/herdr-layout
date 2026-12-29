@@ -122,33 +122,50 @@
                   "type": "row",
                   "children": [
                     {
-                      "id": "main",
-                      "type": "block",
-                      "content": {
-                        "tab": "active",
-                        "pane": {
-                          "header": {
-                            "content": {
-                              "mod": "pane"
-                            },
-                            "reveal": "always",
-                            "height": 30,
-                            "position": "top"
-                          },
-                          "background": "background",
-                          "border": {
-                            "width": 1,
-                            "color": "border"
-                          },
-                          "focus": {
-                            "width": 1,
-                            "color": "accent"
-                          },
-                          "radius": 10,
-                          "gap": 8,
-                          "lone": true
+                      "id": "chat-stack",
+                      "type": "stack",
+                      "active": "main",
+                      "children": [
+                        {
+                          "id": "main",
+                          "type": "block",
+                          "content": {
+                            "tab": "active",
+                            "pane": {
+                              "header": {
+                                "content": {
+                                  "mod": "pane"
+                                },
+                                "reveal": "always",
+                                "height": 30,
+                                "position": "top"
+                              },
+                              "background": "background",
+                              "border": {
+                                "width": 1,
+                                "color": "border"
+                              },
+                              "focus": {
+                                "width": 1,
+                                "color": "accent"
+                              },
+                              "radius": 10,
+                              "gap": 8,
+                              "lone": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "subagent-chat",
+                          "type": "block",
+                          "content": {
+                            "mod": "spaces-tree",
+                            "props": {
+                              "view": "chat"
+                            }
+                          }
                         }
-                      }
+                      ]
                     }
                   ],
                   "padding": 8,

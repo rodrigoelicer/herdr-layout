@@ -1,14 +1,16 @@
-// A Claude sub-agent's own chat, read only: a dialog over the window, opened by agents.js from
-// a sub-agent's row with props { chat: { owner, id, type, name, model, at } }.
+// A Claude sub-agent's own chat, read only, opened by agents.js from a sub-agent's row. It takes
+// the place of the terminal panes: the layout's stack `chat-stack` holds them (`main`) and a copy of
+// this mod with props { view: "chat" } (`subagent-chat`), and shows one or the other. In a layout
+// without that stack it is a dialog, with props { chat: { owner, id, type, name, model, at } }.
 //
 // A sub-agent runs inside its session's claude process: it has no terminal and takes no input,
 // so there is nothing to attach to. What it does is in the transcript Claude Code writes as it
 // goes, <session transcript without .jsonl>/subagents/agent-<id>.jsonl, which this reads (on the
-// session's machine) and keeps reading while the sub-agent runs. It never writes anything. The
-// dialog takes the keyboard, so typing doesn't reach the terminal behind it either; Esc closes it.
+// session's machine) and keeps reading while the sub-agent runs. It never writes anything. It
+// takes the keyboard, so typing doesn't reach the terminal behind it either; Esc closes it.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView } from "gpui-base";
-import { props, closeOverlay, openOverlay, theme, run, exec, terminals, settings, window } from "herdr";
+import { props, closeOverlay, openOverlay, theme, run, exec, terminals, panes, focused, layout, settings, window } from "herdr";
 
 const EVERY = 1500; // between reads while it runs
 const LAST_READS = 4; // reads after it ends: its last lines can land after its label goes
@@ -76,19 +78,110 @@ function duration(ms) {
   return s < 60 ? `${s}s` : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-// Its session's chat comes to the front first (switching space and tab), so it is what is behind
-// the dialog, and what is left once it closes.
-export function openChat(k) {
-  run("pane.focus", { terminal: k.owner });
-  openOverlay({ mod: "spaces-tree", kind: "dialog", width: 1000, height: 0.85,
-    props: { chat: { owner: k.owner, id: k.address.slice(k.owner.length + 1), type: k.type, name: k.name, model: k.model, at: k.at } } });
+const STACK = "chat-stack", PANES = "main", CHAT = "subagent-chat";
+// The chat to show, from the sidebar's copy of this mod to the one in the stack.
+const slot = globalThis[Symbol.for("herdr.spacesTree.chat.v1")] ??= { chat: null, wake: null };
+
+function stack(node) {
+  if (node?.id === STACK) return node;
+  for (const child of node?.children ?? []) { const found = stack(child); if (found) return found; }
+  return null;
 }
 
-export class AgentChat {
-  // `modelName`: agents.js's, passed in so the two files don't import each other.
+// The address (agents.js) of the sub-agent whose chat is shown in place of the panes.
+export const shownChat = () => slot.chat && `${slot.chat.owner}#${slot.chat.id}`;
+
+// Its session's chat comes to the front first (switching space and tab), so it is what is left
+// once this one closes.
+export function openChat(k) {
+  const chat = { owner: k.owner, id: k.address.slice(k.owner.length + 1), type: k.type, name: k.name, model: k.model, at: k.at };
+  run("pane.focus", { terminal: k.owner });
+  if (!stack(layout())) { openOverlay({ mod: "spaces-tree", kind: "dialog", width: 1000, height: 0.85, props: { chat } }); return; }
+  slot.chat = chat;
+  run("layout.select", { stack: STACK, child: CHAT });
+  slot.wake?.();
+}
+
+// Back to the panes.
+export function closeChat() {
+  slot.chat = null;
+  if (stack(layout())?.active === CHAT) run("layout.select", { stack: STACK, child: PANES });
+  slot.wake?.();
+}
+
+// The copy that draws a chat: the one in the stack, or a dialog.
+export class ChatView {
   constructor(cx, modelName) {
     this.modelName = modelName;
-    this.chat = props().chat;
+    this.dialog = Boolean(props()?.chat);
+    this.handle = cx.focus_handle();
+    this.load(cx);
+    cx.timer.every(EVERY, (cx) => { if (window()?.visible !== false) this.chat?.tick(cx); });
+    if (!this.dialog) cx.spawn(async (cx) => {
+      for (;;) {
+        await new Promise((wake) => { slot.wake = wake; });
+        this.load(cx);
+        cx.notify();
+      }
+    });
+  }
+
+  load(cx) {
+    const chat = this.dialog ? props().chat : slot.chat;
+    this.arrived = false;
+    this.chat = chat ? new AgentChat(cx, this.modelName, chat, () => this.close()) : null;
+    if (chat) this.takeKeyboard(cx);
+    // Herdr restarted with a chat shown: which one isn't kept.
+    else if (!this.dialog) closeChat();
+  }
+
+  // Asked again until it holds: the session's pane takes the keyboard as it comes to the front,
+  // and this copy can't have it before it is drawn.
+  takeKeyboard(cx) {
+    const chat = this.chat;
+    this.handle.focus();
+    cx.spawn(async (cx) => {
+      for (let i = 0, held = 0; i < 20 && held < 3 && this.chat === chat; i++) {
+        await new Promise((done) => cx.timer.after(50, () => done()));
+        if (this.handle.is_focused()) held++;
+        else { held = 0; this.handle.focus(); }
+      }
+    });
+  }
+
+  close() {
+    if (this.dialog) { closeOverlay(props().overlay); return; }
+    const owner = slot.chat?.owner;
+    closeChat();
+    if (owner) run("pane.focus", { terminal: owner });
+  }
+
+  // Going to another pane, tab or space (or its session ending) leaves the chat.
+  left() {
+    const at = focused()?.pane, home = panes().find((p) => p.terminal === this.chat.chat.owner)?.pane;
+    if (!home) return true;
+    if (at === home) this.arrived = true;
+    return this.arrived && Boolean(at) && at !== home;
+  }
+
+  render() {
+    if (!this.chat) return div();
+    if (!this.dialog && slot.chat && this.left()) closeChat();
+    const t = theme(), el = this.chat.render().id("agent-chat").track_focus(this.handle);
+    if (this.dialog) return el;
+    // Framed like the pane it stands in for.
+    return el.rounded(10).border(1).border_color(t.accent).overflow_hidden()
+      .on_mouse_down("left", () => this.handle.focus())
+      .on_key_down((e, cx) => { if (e.key === "escape") { cx.stop_propagation(); this.close(); } });
+  }
+}
+
+class AgentChat {
+  // `modelName`: agents.js's, passed in so the two files don't import each other.
+  constructor(cx, modelName, chat, close) {
+    this.modelName = modelName;
+    this.chat = chat;
+    this.close = close;
     this.items = [];
     this.calls = new Map(); // tool call id -> its item
     this.open = new Set(); // items shown whole
@@ -99,16 +192,14 @@ export class AgentChat {
     this.last = 0; // time of its newest line
     this.state = "loading"; // then "ready", "missing" or "error"
     this.scroll = ScrollHandle.new();
-    this.handle = cx.focus_handle();
-    this.handle.focus();
     this.read(cx);
-    cx.timer.every(EVERY, (cx) => {
-      if (window()?.visible === false) return;
-      if (this.running()) this.after = 0;
-      else if (this.after >= LAST_READS) return;
-      else this.after++;
-      this.read(cx);
-    });
+  }
+
+  tick(cx) {
+    if (this.running()) this.after = 0;
+    else if (this.after >= LAST_READS) return;
+    else this.after++;
+    this.read(cx);
   }
 
   labels() {
@@ -261,7 +352,7 @@ export class AgentChat {
 
   // Drawn like the session behind it: the terminal's font and colors, Claude Code's marks.
   render() {
-    const t = theme(), { overlay } = props(), c = this.chat, labels = this.labels(), running = this.running();
+    const t = theme(), c = this.chat, labels = this.labels(), running = this.running();
     const { font_family: mono, font_size: size } = settings();
     const name = this.meta?.description || labels[`claude.agentdesc.${c.id}`] || c.name;
     const model = this.modelName(labels[`claude.agentmodel.${c.id}`] ?? c.model);
@@ -269,14 +360,14 @@ export class AgentChat {
     const took = duration(running ? Date.now() - c.at : this.last - c.at);
     const blank = this.state === "loading" ? "Loading…" : this.state === "error" ? `Couldn't read its chat: ${this.error}`
       : this.state === "missing" ? (running ? "It hasn't written anything yet." : "Its chat isn't on disk.") : null;
-    return v_flex().id("agent-chat").track_focus(this.handle).size_full().min_h(0).bg(t.background).text_color(t.foreground)
+    return v_flex().size_full().min_h(0).bg(t.background).text_color(t.foreground)
       // The same bar as a pane's.
-      .child(h_flex().flex_none().h(30).pl(12).pr(6).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5)
+      .child(h_flex().flex_none().h(30).pl(10).pr(6).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
         .child(svg("icons/agent.svg").size(14).flex_none().text_color(CLAUDE))
         .child(div().flex_none().font_semibold().child(name))
         .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child([c.type, model].filter(Boolean).join(" · ")))
         .child(div().id("chat-close").size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().text_color(t.muted)
-          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(overlay))
+          .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => this.close())
           .child(svg("mods/workspace-chrome/x.svg").size(13))))
       .child(v_flex().flex_1().min_h(0).font_family(mono).text_color(t.ansi7).text_size(size ?? 14).line_height(1.286)
         .child(blank ? div().flex_1().p(14).text_color(t.dim).child(blank)

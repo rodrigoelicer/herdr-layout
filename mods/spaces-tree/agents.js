@@ -8,7 +8,7 @@ import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, focused, run, setAgentOrder, knownAgents, openOverlay } from "herdr";
 import { MENU } from "./menu.js";
-import { openChat } from "./chat.js";
+import { openChat, closeChat, shownChat } from "./chat.js";
 
 // Drops what an agent puts before its title: a status glyph or spinner and the separator
 // after it ("✦  Working", "⠋ - Thinking"), and Codex's blinking "[ ! ] " / "[ . ] " mark.
@@ -340,7 +340,7 @@ export class AgentTree {
       .when(a.focused, (el) => el.bg(t.selected))
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
-      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_click(() => { closeChat(); run("pane.focus", { pane: a.pane }); })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(a); })
       .when(Boolean(a.silent), (el) => el.tooltip(SILENT))
       .child(line(t, kind, 30, 0))
@@ -358,7 +358,7 @@ export class AgentTree {
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const pic = k.claude ? svg("icons/agent.svg").size(14).flex_none().text_color(t.muted) : icon(k.program, 14, t.foreground);
-    const on = k.address === focused()?.agent;
+    const on = k.address === focused()?.agent || k.address === shownChat();
     const ran = k.claude ? duration(Date.now() - k.at) : null;
     const chip = k.claude ? modelChip(t, k.model) : null;
     return h_flex()
@@ -397,7 +397,7 @@ export class AgentTree {
       .items_center()
       .when(a.focused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
-      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_click(() => { closeChat(); run("pane.focus", { pane: a.pane }); })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menu(a); })
       .tooltip(`${this.names.get(a.address) ?? ""}${a.silent ? " (not reporting its state)" : ""}${drafts.has(a.address) ? " (unsent draft)" : ""}`)
       .child(icon(a.program, 12, t.foreground) ?? div())

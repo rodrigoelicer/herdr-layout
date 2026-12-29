@@ -129,15 +129,17 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
 - **Sub-agents.** The chevron on an agent folds its sub-agents (tooltip "Hide its sub-agents" /
   "Show its sub-agents"); folded, it shows their count in the color of the most urgent one.
   This fold is not remembered. A click on a Claude sub-agent focuses its session's pane
-  (switching space and tab) and opens the sub-agent's own chat over it, read only (below). Its
+  (switching space and tab) and shows the sub-agent's own chat in its place, read only (below). Its
   tooltip reads like "Explore sub-agent on Opus 5.5, running for 3m. Click to read its chat". A terminal the agent started with
   `hc run` is focused if it has a pane, else peeked (`terminal.peek`). A sub-agent is never
   "done" (its parent's done is the news): a terminal's `error` shows as blocked, `done` as idle.
-- **A sub-agent's chat**, a dialog 1000 wide and 85% of the window tall, drawn like the Claude Code
-  session behind it: `background`, the terminal's font and size, 18px lines, answers in `foreground`, the rest in `ansi7` and `dim`. The
+- **A sub-agent's chat**, in place of the terminal panes (all of the tab's, when it is split), drawn like
+  the Claude Code session it stands in for: a 1px `accent` frame with 10px corners, `background`, the terminal's font and size, 18px lines, answers in `foreground`, the rest in `ansi7` and `dim`. The
   sub-agent runs inside the `claude` process, with no terminal and no input, so this reads the
-  transcript Claude Code writes for it; nothing can be sent, and the dialog holds the keyboard, so
-  typing doesn't reach the session behind it. Esc, the × or a click beside it closes it.
+  transcript Claude Code writes for it; nothing can be sent, and it takes the keyboard, so
+  typing doesn't reach the session behind it. Esc, the ×, a click on an agent's row, or going to
+  another pane, tab or space brings the panes back. While it is shown its row is highlighted. In a
+  layout without the stack below it is a dialog, 1000 wide and 85% of the window tall.
   - Header, 30px, like a pane's: `icons/agent.svg` in Claude's orange (`#d97757`), its description,
     "general-purpose · Haiku 5.5" in `dim`, the ×.
   - Rows, a blank line apart, each with its mark in the first two columns: `❯` its task and any
@@ -203,6 +205,10 @@ A second copy, `status-spaces-keys` `{ "mod": "spaces-tree", "props": { "view": 
 in the `status` row, only takes Cmd-N: a `<mod>.<command>` reaches only copies on screen, and the
 sidebar copy isn't while Cmd-B hides it. It draws nothing and starts none of the list's work.
 
+The panes sit in a stack, `chat-stack` (`active: "main"`): the tab block `main`, and `subagent-chat`
+`{ "mod": "spaces-tree", "props": { "view": "chat" } }`, which draws a sub-agent's chat;
+`layout.select` swaps them.
+
 **Files**
 - `mod.json`: `{"place": "none", "title": "Spaces", "cloned_from": {"name": "spaces", "version": "0.1.18"}}`.
 - `main.js`: the view. Spaces in order with worktrees nested, machine groups and reconnecting,
@@ -215,8 +221,9 @@ sidebar copy isn't while Cmd-B hides it. It draws nothing and starts none of the
   (`openOverlay {mod: "spaces-tree", kind: "popup", at: "pointer", width: 230, height: 143}`) with
   props `{menu: {terminal, pane, tab, name}}`; such a copy draws only the menu and starts none of
   the list's work. It reads the agent with `hc get <t> --json` as it opens.
-- `chat.js`: `openChat` and `AgentChat`, a sub-agent's chat: this mod opened as a dialog with props
-  `{chat: {owner, id, type, name, model, at}}`; such a copy draws only the chat.
+- `chat.js`: a sub-agent's chat. `openChat` / `closeChat` swap the stack and tell the copy in it
+  which chat to show (through `globalThis`, shared by copies of a mod); `ChatView` is that copy, or
+  the dialog's (props `{chat: {owner, id, type, name, model, at}}`). Such copies draw only the chat.
 
 **Herdr**: `spaces`, `machines`, `panes`, `agents`, `terminals`, `focused`, `knownAgents`,
 `setAgentOrder` (on every render), `run`, `openOverlay`, `exec`, `hc`, `theme`, `shared`,
@@ -341,6 +348,9 @@ mods loads each one):
   agent's meta file comes around its start, a foreground one's only at its end.
 - A chat already open when the Claude Code mod was set up has no labels until Claude starts
   again in that tab. A new chat has no model to show until its first prompt is sent.
+- `pane.focus` gives the pane the keyboard after the chat has asked for it: the chat asks again until
+  it holds. After the command palette closes, the chat doesn't get it back until it is clicked.
+- The stack's shown child survives a restart, the chat's id doesn't: with no chat, the copy selects `main`.
 - A sub-agent's transcript can pass 100 MB (whole requests and images are in it), `readTextFile`
   stops at 1 MiB and `exec` at 8 MiB: filter and cut it before it reaches the mod, and read on
   from an offset. Perl gives up on a group repeated over 65,534 times, so the cut works in runs.
@@ -369,7 +379,8 @@ mods loads each one):
 - An Agent call in that session adds a row under it with the call's description, a spinner,
   its model and its running time; the row goes when the sub-agent ends.
 - A click on that row from another chat brings its session to the front with the sub-agent's chat
-  over it, growing as it works; when it ends the dialog stays and shows its report.
+  in its place, growing as it works; when it ends the chat stays and shows its report; Esc brings the
+  session back, and so does a click on the session's row.
 - The space chevron folds its agents and shows their count and worst state; the fold survives
   a restart. Cmd-] steps through agents in list order.
 - Dragging a space onto another moves it; right-click opens the space menu.
