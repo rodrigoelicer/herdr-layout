@@ -14,6 +14,8 @@ const EVERY = 1500; // between reads while it runs
 const LAST_READS = 4; // reads after it ends: its last lines can land after its label goes
 const PAGE = 120; // rows drawn at first, and added by each "Show earlier"
 const LONG = 1500, SHORT = 700; // a longer message starts cut to SHORT
+const PREVIEW = 3; // lines of a tool's output shown under its call
+const CLAUDE = "#d97757"; // the orange Claude Code frames and marks with
 const RESULT = 4000; // characters kept of each tool input and result (UNIT in READ)
 
 // Prints the sub-agent's meta file on one line, then "<offset> <lines left out>", then the lines
@@ -78,7 +80,7 @@ function duration(ms) {
 // the dialog, and what is left once it closes.
 export function openChat(k) {
   run("pane.focus", { terminal: k.owner });
-  openOverlay({ mod: "spaces-tree", kind: "dialog", width: 820, height: 0.85,
+  openOverlay({ mod: "spaces-tree", kind: "dialog", width: 1000, height: 0.85,
     props: { chat: { owner: k.owner, id: k.address.slice(k.owner.length + 1), type: k.type, name: k.name, model: k.model, at: k.at } } });
 }
 
@@ -207,85 +209,103 @@ export class AgentChat {
     cx.notify();
   }
 
+  // A TextView keeps the theme's foreground, whatever text_color is around it.
   markdown(item, s) {
-    return div().w_full().min_w(0).child(TextView.markdown(`chat-${item.key}-${this.open.has(item.key)}`, safe(s)).raw_html(false).selectable(true));
+    return div().flex_1().min_w(0).child(TextView.markdown(`chat-${item.key}-${this.open.has(item.key)}`, flat(safe(s))).raw_html(false).selectable(true));
+  }
+
+  // A row as Claude Code draws it: a mark in the first two columns, the text after it.
+  line(mark, color, body) {
+    return h_flex().w_full().items_start().child(div().w(18).flex_none().text_color(color).child(mark)).child(body);
   }
 
   item(t, item, running) {
     const open = this.open.has(item.key);
-    if (item.kind === "note") return h_flex().w_full().gap(10).items_center().text_size(11.5).text_color(t.dim)
-      .child(div().flex_1().h(1).bg(t.border)).child(item.text).child(div().flex_1().h(1).bg(t.border));
-    if (item.kind === "text") return this.markdown(item, item.text);
-    if (item.kind === "thinking") return div().w_full().text_color(t.dim).child(this.markdown(item, item.text));
+    if (item.kind === "note") return this.line("✻", t.dim, div().text_color(t.dim).child(item.text));
+    if (item.kind === "text") return this.line("●", t.foreground, this.markdown(item, item.text));
+    if (item.kind === "thinking") return this.line("✻", t.dim, div().flex_1().min_w(0).flex().opacity(0.55).child(this.markdown(item, item.text)));
     if (item.kind === "tool") return this.tool(t, item, open, running);
-    // A message it was sent, or the report it hands back.
-    const report = item.kind === "report", long = !report && item.text.length > LONG;
-    return v_flex().w_full().flex_none().p(12).gap(6).rounded(8).bg(t.raised).when(report, (el) => el.border(1).border_color(t.border))
-      .child(div().text_size(11).font_semibold().text_color(t.dim).child(report ? "Report to its session" : item.first ? "Task" : "Message from its session"))
-      .child(this.markdown(item, long && !open ? `${item.text.slice(0, SHORT).trimEnd()}…` : item.text))
-      .when(long, (el) => el.child(this.link(t, `more-${item.key}`, open ? "Show less" : "Show all", (cx) => this.toggle(item, cx))));
+    // The report it hands back, framed like the final answer of a turn (claude-mods/reply-contrast).
+    if (item.kind === "report") return div().w_full().px(10).py(12).rounded(3).border(1).border_color(CLAUDE)
+      .child(this.line("●", t.foreground, this.markdown(item, item.text)));
+    // A message it was sent, like a prompt.
+    const long = item.text.length > LONG;
+    return v_flex().w_full().text_color(t.foreground).bg(`${t.foreground.slice(0, 7)}12`)
+      .child(this.line("❯", t.foreground, this.markdown(item, long && !open ? `${item.text.slice(0, SHORT).trimEnd()}…` : item.text)))
+      .when(long, (el) => el.child(this.more(t, `more-${item.key}`, open ? "show less" : "… show all", (cx) => this.toggle(item, cx))));
   }
 
+  // "● Read(file)" and, under a corner, the start of what came back; a click shows all of both.
   tool(t, item, open, running) {
-    const mark = item.error ? div().size(6).mx(3).flex_none().rounded(3).bg(t.ansi1)
-      : item.done ? svg("mods/workspace-chrome/check.svg").size(12).flex_none().text_color(t.dim)
-      : running ? svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)
-      : div().size(12).flex_none();
-    const mono = settings().font_family;
-    const block = (id, s, color) => div().w_full().min_w(0).font_family(mono).text_size(11.5).text_color(color)
-      .child(TextView.markdown(`chat-${item.key}-${id}`, fence(s)).selectable(true));
-    return v_flex().w_full().flex_none()
-      .child(h_flex().id(`tool-${item.key}`).w_full().h(24).px(6).gap(8).items_center().rounded(6).cursor_pointer().text_size(12)
-        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(item, cx))
-        .child(mark)
-        .child(div().flex_none().font_semibold().text_color(t.muted).child(item.name))
-        .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(item.about))
-        .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim)))
-      .when(open, (el) => el.child(v_flex().w_full().pl(26).pr(6).py(6).gap(6)
-        .child(block("in", item.input || "(no input)", t.muted))
-        .child(item.done ? block("out", item.result || "(no output)", item.error ? t.ansi1 : t.dim) : div().text_size(11.5).text_color(t.dim).child(running ? "Running…" : "No result"))));
+    const waiting = !item.done && running;
+    const dot = div().w(18).flex_none().text_color(item.error ? t.ansi1 : item.done ? t.ansi2 : t.dim).child("●")
+      .when(waiting, (el) => el.loop("opacity", { from: 0.25, to: 1, period: 1200 }));
+    const out = item.done ? item.result.trimEnd() || "(no output)" : waiting ? "Running…" : "No result";
+    const all = out.split("\n"), lines = open ? all : all.slice(0, PREVIEW), hidden = all.length - lines.length;
+    const color = item.error ? t.ansi1 : t.dim;
+    const row = (s) => div().w_full().min_h(18).child(s.replace(/\t/g, "  ") || " ").when(!open, (el) => el.truncate());
+    return v_flex().id(`tool-${item.key}`).w_full().rounded(3).cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.toggle(item, cx))
+      .child(h_flex().w_full().items_start().child(dot)
+        .child(div().flex_none().font_bold().text_color(t.foreground).child(item.name))
+        .child(div().flex_1().min_w(0).truncate().child(item.about ? `(${item.about})` : "")))
+      .when(open && Boolean(item.input), (el) => el.child(v_flex().w_full().pl(42).text_color(t.muted).children(item.input.split("\n").map(row))))
+      .child(h_flex().w_full().pl(18).items_start().text_color(color)
+        .child(div().w(24).flex_none().text_color(t.dim).child("⎿"))
+        .child(v_flex().flex_1().min_w(0).children(lines.map(row))
+          .when(hidden > 0, (el) => el.child(div().text_color(t.dim).child(`… +${hidden} line${hidden > 1 ? "s" : ""} (click to expand)`)))));
   }
 
-  link(t, id, label, act) {
-    return h_flex().flex_none().child(div().id(id).px(6).h(22).flex().items_center().rounded(5).cursor_pointer().text_size(12).text_color(t.muted)
-      .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click((_e, cx) => act(cx)).child(label));
+  more(t, id, label, act) {
+    return div().id(id).ml(18).cursor_pointer().text_color(t.dim).hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => act(cx)).child(label);
   }
 
+  // Drawn like the session behind it: the terminal's font and colors, Claude Code's marks.
   render() {
     const t = theme(), { overlay } = props(), c = this.chat, labels = this.labels(), running = this.running();
+    const { font_family: mono, font_size: size } = settings();
     const name = this.meta?.description || labels[`claude.agentdesc.${c.id}`] || c.name;
     const model = this.modelName(labels[`claude.agentmodel.${c.id}`] ?? c.model);
     const from = Math.max(0, this.items.length - this.shown);
-    const took = running ? Date.now() - c.at : this.last - c.at;
-    const facts = [c.type, model, `${running ? "running for" : "finished after"} ${duration(took)}`, "read only"].filter(Boolean).join(" · ");
+    const took = duration(running ? Date.now() - c.at : this.last - c.at);
     const blank = this.state === "loading" ? "Loading…" : this.state === "error" ? `Couldn't read its chat: ${this.error}`
       : this.state === "missing" ? (running ? "It hasn't written anything yet." : "Its chat isn't on disk.") : null;
-    return v_flex().id("agent-chat").track_focus(this.handle).size_full().min_h(0).bg(t.background).text_size(13).text_color(t.foreground)
-      .child(h_flex().flex_none().h(52).pl(16).pr(10).gap(10).items_center().border_b(1).border_color(t.border)
-        .child(running ? svg("mods/workspace-chrome/spinner.svg").size(14).flex_none().text_color(t.working).spin(900)
-          : svg("mods/workspace-chrome/circle-check.svg").size(14).flex_none().text_color(t.dim))
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().w_full().truncate().font_semibold().child(name))
-          .child(div().w_full().truncate().text_size(11.5).text_color(t.dim).child(facts)))
-        .child(div().id("chat-close").size(26).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer().text_color(t.muted)
+    return v_flex().id("agent-chat").track_focus(this.handle).size_full().min_h(0).bg(t.background).text_color(t.foreground)
+      // The same bar as a pane's.
+      .child(h_flex().flex_none().h(30).pl(12).pr(6).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5)
+        .child(svg("icons/agent.svg").size(14).flex_none().text_color(CLAUDE))
+        .child(div().flex_none().font_semibold().child(name))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child([c.type, model].filter(Boolean).join(" · ")))
+        .child(div().id("chat-close").size(22).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().text_color(t.muted)
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(overlay))
-          .child(svg("mods/workspace-chrome/x.svg").size(14))))
-      .child(blank ? div().p(16).text_color(t.dim).child(blank)
-        : v_flex().id("chat-rows").flex_1().min_h(0).px(16).py(14).gap(10).overflow_y_scrollbar().track_scroll(this.scroll)
-          .on_scroll_wheel(() => { this.follow = false; })
-          .child(from > 0 ? this.link(t, "chat-earlier", `Show earlier (${from})`, (cx) => { this.follow = false; this.shown += PAGE; cx.notify(); })
-            : this.left > 0 ? div().flex_none().text_size(11.5).text_color(t.dim).child("The start of this chat is too long to show.") : div())
-          // Rows reach their full height after the first layout (Markdown is measured late), so the
-          // end is looked for each time they grow: the third child, an empty line under them.
-          .child(v_flex().id("chat-items").w_full().flex_none().gap(10)
-            .on_size_change((_size, cx) => { if (this.follow) { this.scroll.scroll_to_item(2); cx.notify(); } })
-            .children(this.items.slice(from).map((i) => div().w_full().flex_none().child(this.item(t, i, running)))))
-          .child(div().h(1).flex_none()));
+          .child(svg("mods/workspace-chrome/x.svg").size(13))))
+      .child(v_flex().flex_1().min_h(0).font_family(mono).text_color(t.ansi7).text_size(size ?? 14).line_height(1.286)
+        .child(blank ? div().flex_1().p(14).text_color(t.dim).child(blank)
+          : v_flex().id("chat-rows").flex_1().min_h(0).px(14).py(14).overflow_y_scrollbar().track_scroll(this.scroll)
+            .on_scroll_wheel(() => { this.follow = false; })
+            .child(from > 0 ? div().flex_none().pb(18).child(this.more(t, "chat-earlier", `… ${from} earlier (click to show more)`, (cx) => { this.follow = false; this.shown += PAGE; cx.notify(); }))
+              : this.left > 0 ? div().flex_none().pb(18).text_color(t.dim).child("The start of this chat is too long to show.") : div())
+            // Rows reach their full height after the first layout (Markdown is measured late), so the
+            // end is looked for each time they grow: the third child, an empty line under them.
+            .child(v_flex().id("chat-items").w_full().flex_none().gap(18)
+              .on_size_change((_size, cx) => { if (this.follow) { this.scroll.scroll_to_item(2); cx.notify(); } })
+              .children(this.items.slice(from).map((i) => div().w_full().flex_none().child(this.item(t, i, running)))))
+            .child(div().h(1).flex_none()))
+        // Where a session has its status line and prompt: how it's doing, and that there is no prompt.
+        .child(v_flex().flex_none().px(14).pt(14).pb(10).gap(8)
+          .child(h_flex().child(running ? div().w(18).flex_none().text_color(CLAUDE).frames(["·", "✢", "✳", "✶", "✻", "✽"], 160) : div().w(18).flex_none().text_color(t.dim).child("✻"))
+            .child(running ? div().text_color(CLAUDE).child("Working…") : div().text_color(t.dim).child(`Finished after ${took}`))
+            .when(running, (el) => el.child(div().ml(8).text_color(t.dim).child(`(${took})`))))
+          .child(div().h(1).w_full().bg(t.dim))
+          .child(div().pl(18).text_color(t.dim).child("read only · esc to close"))));
   }
 }
 
-// Text as a Markdown code block, whatever backticks it has inside.
-function fence(s) {
-  const ticks = "`".repeat(Math.max(3, ...[...s.matchAll(/`+/g)].map((m) => m[0].length + 1)));
-  return `${ticks}\n${s}\n${ticks}`;
+// Claude Code draws headings as bold text, at the size of the rest. Not inside code blocks.
+function flat(s) {
+  let code = false;
+  return s.split("\n").map((l) => {
+    if (/^\s*(```|~~~)/.test(l)) code = !code;
+    const m = code ? null : /^#{1,6}\s+(.*?)\s*#*$/.exec(l);
+    return m && m[1] ? `**${m[1].replace(/\*\*/g, "")}**\n` : l;
+  }).join("\n");
 }

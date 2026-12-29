@@ -133,19 +133,24 @@ One block in the left sidebar, on the theme's `chrome` color, 13px text in the U
   tooltip reads like "Explore sub-agent on Opus 5.5, running for 3m. Click to read its chat". A terminal the agent started with
   `hc run` is focused if it has a pane, else peeked (`terminal.peek`). A sub-agent is never
   "done" (its parent's done is the news): a terminal's `error` shows as blocked, `done` as idle.
-- **A sub-agent's chat**, a dialog 820 wide and 85% of the window tall, on `background`. The
+- **A sub-agent's chat**, a dialog 1000 wide and 85% of the window tall, drawn like the Claude Code
+  session behind it: `background`, the terminal's font and size, 18px lines, answers in `foreground`, the rest in `ansi7` and `dim`. The
   sub-agent runs inside the `claude` process, with no terminal and no input, so this reads the
   transcript Claude Code writes for it; nothing can be sent, and the dialog holds the keyboard, so
   typing doesn't reach the session behind it. Esc, the × or a click beside it closes it.
-  - Header, 52px: a spinner while it runs, then a check; its description; under it, 11.5px `dim`,
-    "general-purpose · Haiku 5.5 · running for 3m · read only" ("finished after 3m" once it ends).
-  - Rows, 10px apart: its task and any message its session sent it, on `raised` (over 1,500
-    characters: the first 700 and "Show all"); its answers as Markdown; visible thinking in
-    `dim`; each tool call as one 24px line (spinner, check, or an `ansi1` dot on error; the tool's
-    name; its description, file or command), which a click opens to its input and result; "Conversation
-    compacted" between two lines; its final report in a bordered card.
+  - Header, 30px, like a pane's: `icons/agent.svg` in Claude's orange (`#d97757`), its description,
+    "general-purpose · Haiku 5.5" in `dim`, the ×.
+  - Rows, a blank line apart, each with its mark in the first two columns: `❯` its task and any
+    message its session sent it, on a faint band (over 1,500 characters: the first 700 and "… show
+    all"); `●` its answers, Markdown with headings as bold text; `✻` visible thinking and
+    "Conversation compacted", dimmed; a tool call as `● Read(file)`, the dot `ansi2` when done,
+    `ansi1` on error, pulsing while it runs, and under a `⎿` the first 3 lines of its output and
+    "… +37 lines (click to expand)" (a click shows its whole input and output); its final report in
+    an orange frame.
+  - At the bottom, in place of a prompt: an animated "✻ Working… (3m)" in orange, then "Finished
+    after 3m" in `dim`; a line; "read only · esc to close".
   - It opens at the newest row and follows new ones unless you scrolled up. It draws the newest 120
-    rows; "Show earlier (n)" adds 120 more.
+    rows; "… n earlier (click to show more)" adds 120 more.
   - It reads every 1.5s while the sub-agent runs. When it ends, its sidebar row goes but an open
     chat stays, with its report, until closed. Four more reads catch its last lines. If the
     sub-agent is resumed, the open chat goes on.
@@ -339,6 +344,8 @@ mods loads each one):
 - A sub-agent's transcript can pass 100 MB (whole requests and images are in it), `readTextFile`
   stops at 1 MiB and `exec` at 8 MiB: filter and cut it before it reaches the mod, and read on
   from an offset. Perl gives up on a group repeated over 65,534 times, so the cut works in runs.
+- A `TextView` ignores the `text_color` around it: dim it with `opacity`.
+- `line_height(n)` is a multiple of the text size, not px.
 - Markdown gets its full height after the first layout: scroll to the end when the rows'
   size changes, not once after adding them.
 - A finished sub-agent has no row, so a closed chat can't be opened again from the list.
